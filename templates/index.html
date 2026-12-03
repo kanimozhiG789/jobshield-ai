@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>JobShield AI</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            background: #f4f7fb;
+            color: #1e293b;
+        }
+
+        header {
+            background: #0f172a;
+            color: white;
+            padding: 25px 40px;
+        }
+
+        header h1 {
+            font-size: 28px;
+        }
+
+        header p {
+            color: #cbd5e1;
+            margin-top: 8px;
+        }
+
+        .container {
+            max-width: 1000px;
+            margin: 30px auto;
+            padding: 20px;
+        }
+
+        .card {
+            background: white;
+            padding: 25px;
+            border-radius: 14px;
+            margin-bottom: 25px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+        }
+
+        h2 {
+            margin-bottom: 15px;
+            color: #0f172a;
+        }
+
+        textarea {
+            width: 100%;
+            min-height: 180px;
+            padding: 15px;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            font-size: 15px;
+            resize: vertical;
+        }
+
+        button {
+            margin-top: 15px;
+            background: #2563eb;
+            color: white;
+            border: none;
+            padding: 14px 25px;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #1d4ed8;
+        }
+
+        .result {
+            background: #fff7ed;
+            border-left: 5px solid #f97316;
+            padding: 20px;
+            border-radius: 8px;
+        }
+
+        .score {
+            font-size: 30px;
+            color: #2563eb;
+            font-weight: bold;
+            margin-top: 10px;
+        }
+
+        ul {
+            padding-left: 25px;
+        }
+
+        li {
+            margin-bottom: 12px;
+        }
+
+        .checklist {
+            list-style: none;
+            padding-left: 0;
+        }
+
+        .checklist li {
+            padding: 12px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .warning {
+            color: #c2410c;
+        }
+
+        .notice {
+            background: #eff6ff;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 15px;
+        }
+
+        footer {
+            text-align: center;
+            padding: 25px;
+            color: #64748b;
+        }
+
+        .empty {
+            color: #64748b;
+        }
+    </style>
+</head>
+
+<body>
+
+<header>
+    <h1>🛡️ JobShield AI</h1>
+    <p>Intelligent Job Risk Analysis and Verification Assistant</p>
+</header>
+
+<div class="container">
+
+    <div class="card">
+        <h2>Analyze Job Advertisement</h2>
+
+        <p style="margin-bottom:15px;">
+            Paste the job advertisement below to analyse
+            suspicious indicators.
+        </p>
+
+        <form method="POST">
+
+            <textarea
+                name="job_text"
+                placeholder="Paste job advertisement here..."
+                required>{{ job_text }}</textarea>
+
+            <button type="submit">🔍 Analyze Job</button>
+
+        </form>
+    </div>
+
+    {% if result %}
+
+    <div class="card">
+
+        <h2>Analysis Result</h2>
+
+        <div class="result">
+
+            <h3 class="warning">{{ result }}</h3>
+
+            <p style="margin-top:10px;">
+                Please verify job details independently.
+            </p>
+
+        </div>
+
+        <p class="score">
+            {{ score }}%
+        </p>
+
+        <p>Model fraud-label score</p>
+
+        <div class="notice">
+            <strong>Note:</strong>
+            This model score is not proof of fraud.
+        </div>
+
+    </div>
+
+    <div class="card">
+
+        <h2>⚠️ Detected Indicators</h2>
+
+        {% if warnings %}
+
+        <ul>
+            {% for warning in warnings %}
+            <li>{{ warning }}</li>
+            {% endfor %}
+        </ul>
+
+        {% else %}
+
+        <p class="empty">
+            No indicators matched our basic warning rules.
+        </p>
+
+        {% endif %}
+
+    </div>
+
+    <div class="card">
+
+        <h2>🛡️ Smart Verification Checklist</h2>
+
+        <ul class="checklist">
+
+            {% for item in checklist %}
+
+            <li>
+                <label>
+                    <input type="checkbox">
+                    {{ item }}
+                </label>
+            </li>
+
+            {% endfor %}
+
+        </ul>
+
+    </div>
+
+    {% endif %}
+
+    <div class="card">
+
+        <h2>🤖 Job Safety Tips</h2>
+
+        <ul>
+            <li>Verify the employer using its official website.</li>
+            <li>Be cautious about upfront payment requests.</li>
+            <li>Check recruiter contact details independently.</li>
+            <li>Protect your personal and financial information.</li>
+        </ul>
+
+    </div>
+
+</div>
+
+<footer>
+    JobShield AI | Student Research Prototype
+</footer>
+
+</body>
+</html>

@@ -361,15 +361,27 @@ def upload_job():
 
 
 # NEW: CONVERSATIONAL AI CHAT API
+MAX_CHAT_MESSAGE_LENGTH = 2000
+MAX_JOB_CONTEXT_LENGTH = 10000
+MAX_CHAT_HISTORY_ITEMS = 20
+
+
 @app.route("/chat", methods=["POST"])
 @login_required
 def ai_chat():
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid request body."}), 400
+
     if not validate_csrf_token(data.get("csrf_token", "")):
         return jsonify({"error": "Invalid or missing CSRF token. Please refresh the page."}), 400
 
-    user_message = data.get("message", "").strip()
+    user_message = data.get("message", "")
+    if not isinstance(user_message, str):
+        return jsonify({"error": "Message must be a string."}), 400
+
+    user_message = user_message.strip()
     history = data.get("history", [])
     job_context = data.get("job_context", "")
 
@@ -378,11 +390,19 @@ def ai_chat():
             "error": "Please enter a message."
         }), 400
 
+    if len(user_message) > MAX_CHAT_MESSAGE_LENGTH:
+        return jsonify({"error": "Message is too long."}), 400
+
     if not isinstance(history, list):
         history = []
+    else:
+        history = history[-MAX_CHAT_HISTORY_ITEMS:]
 
     if not isinstance(job_context, str):
-        job_context = ""
+        return jsonify({"error": "Job context must be a string."}), 400
+
+    if len(job_context) > MAX_JOB_CONTEXT_LENGTH:
+        job_context = job_context[:MAX_JOB_CONTEXT_LENGTH]
 
     try:
 

@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Company Verification | JobShield AI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        .cv-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:20px;margin-top:18px}
+        .cv-card{background:var(--glass);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow)}
+        .cv-card h3{margin-bottom:6px;font-size:20px}.cv-card p.muted{color:var(--muted);font-size:13px;margin-bottom:16px}
+        .cv-field{margin-bottom:14px}.cv-field label{display:block;font-size:13px;font-weight:700;margin-bottom:6px;color:var(--ink)}
+        .cv-field input[type=text],.cv-field input[type=url]{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--border-strong);background:rgba(255,255,255,.72);color:var(--ink);font:inherit}
+        .cv-note{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.6}
+        .cv-error{background:rgba(245,182,158,.18);border:1px solid rgba(245,182,158,.4);padding:12px 14px;border-radius:12px;font-size:13px;color:#7a4332;margin-top:12px}
+        .cv-status{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:800;letter-spacing:.2px}
+        .v-ok{background:rgba(52,168,110,.14);color:#1f7a52;border:1px solid rgba(52,168,110,.35)}
+        .v-partial{background:rgba(245,182,158,.2);color:#9a4d32;border:1px solid rgba(245,182,158,.5)}
+        .v-bad{background:rgba(217,123,103,.18);color:#8f3626;border:1px solid rgba(217,123,103,.45)}
+        .v-unable{background:rgba(141,185,240,.2);color:#35557d;border:1px solid rgba(141,185,240,.5)}
+        .result-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;flex-wrap:wrap}
+        .result-head h2{font-size:26px;font-weight:800;letter-spacing:-.5px;line-height:1.2;margin-bottom:6px}
+        .result-head .checked{font-size:12px;color:var(--muted)}
+        .status-reason{background:rgba(255,255,255,.6);border:1px solid var(--border);border-radius:14px;padding:14px 16px;margin:16px 0;font-size:13px;line-height:1.65;color:var(--ink-soft)}
+        .info-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:16px}
+        .info-item{background:rgba(255,255,255,.62);border:1px solid var(--border);border-radius:14px;padding:14px 16px;min-width:0}
+        .info-item h4{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin-bottom:6px}
+        .info-item .value{font-size:14px;font-weight:700;color:var(--ink);word-break:break-word;line-height:1.5}
+        .info-item .value a{color:#2f6fb0;text-decoration:none;font-weight:700}.info-item .value a:hover{text-decoration:underline}
+        .info-item ul{margin:0;padding-left:16px}.info-item li{font-size:13px;margin-bottom:4px;color:var(--ink-soft);word-break:break-word}
+        .check-list{list-style:none;margin:0;padding:0}
+        .check-row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid rgba(141,185,240,.22)}
+        .check-row:last-child{border-bottom:none}
+        .check-pill{flex:0 0 auto;padding:4px 10px;border-radius:999px;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;margin-top:2px}
+        .c-ok{background:rgba(52,168,110,.14);color:#1f7a52}.c-warn{background:rgba(245,182,158,.22);color:#9a4d32}.c-bad{background:rgba(217,123,103,.2);color:#8f3626}.c-neutral{background:rgba(141,185,240,.2);color:#35557d}
+        .check-body{min-width:0}.check-body strong{display:block;font-size:13px;color:var(--ink);margin-bottom:2px}.check-body p{font-size:12px;color:var(--muted);line-height:1.6;margin:0;word-break:break-word}
+        .check-body a{color:#2f6fb0;text-decoration:none;word-break:break-all}
+        .evidence-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+        .evidence-box{background:rgba(255,255,255,.6);border:1px solid var(--border);border-radius:16px;padding:16px}
+        .evidence-box h4{font-size:14px;margin-bottom:10px}
+        .evidence-box ul{padding-left:18px;margin:0}.evidence-box li{font-size:13px;line-height:1.6;margin-bottom:8px;color:var(--ink-soft);word-break:break-word}
+        .job-box{background:rgba(255,255,255,.6);border:1px solid var(--border);border-radius:16px;padding:16px;margin-top:16px}
+        .job-box h4{font-size:14px;margin-bottom:6px}.job-box p{font-size:13px;color:var(--ink-soft);line-height:1.65;margin:0}
+        .location-card{background:rgba(255,255,255,.6);border:1px solid var(--border);border-radius:16px;padding:18px;margin-top:16px}
+        .location-head{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap}
+        .location-icon{flex:0 0 auto;width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:rgba(141,185,240,.18);color:#2f6fb0}
+        .location-head-main{flex:1 1 220px;min-width:0}
+        .location-head h4{font-size:15px;margin-bottom:4px;color:var(--ink)}
+        .location-head p{font-size:12px;color:var(--muted);line-height:1.6;margin:0}
+        .location-address{font-size:14px;font-weight:700;color:var(--ink);line-height:1.6;margin:14px 0 6px;word-break:break-word}
+        .location-source{font-size:12px;color:var(--muted);word-break:break-word}
+        .location-source a{color:#2f6fb0;text-decoration:none}.location-source a:hover{text-decoration:underline}
+        .location-link{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:10px 14px;border-radius:12px;background:#2f6fb0;color:#fff;text-decoration:none;font-size:13px;font-weight:800;white-space:nowrap}
+        .location-link:hover{background:#245a91}
+        .map-preview{margin-top:14px;border:1px solid var(--border);border-radius:14px;overflow:hidden;background:rgba(141,185,240,.12)}
+        .map-preview iframe{display:block;width:100%;height:260px;border:0}
+        .location-note{font-size:12px;color:var(--muted);line-height:1.6;margin-top:10px}
+        .location-note a{color:#2f6fb0;text-decoration:none;font-weight:700}
+        .candidate-list{list-style:none;margin:0;padding:0}.candidate-list li{font-size:12px;line-height:1.6;padding:8px 0;border-bottom:1px solid rgba(141,185,240,.2);color:var(--ink-soft);word-break:break-word}
+        .candidate-list li:last-child{border-bottom:none}.candidate-list a{color:#2f6fb0;text-decoration:none}
+        .history-list{display:flex;flex-direction:column;gap:10px}
+        .history-row{display:flex;justify-content:space-between;gap:12px;align-items:center;background:rgba(255,255,255,.6);border:1px solid var(--border);border-radius:14px;padding:12px 14px;flex-wrap:wrap}
+        .history-row .h-main{min-width:0}.history-row strong{display:block;font-size:14px;color:var(--ink);word-break:break-word}.history-row small{color:var(--muted);font-size:12px}
+        .history-row .h-act{display:flex;align-items:center;gap:10px}
+        .history-link{font-size:12px;font-weight:700;color:#2f6fb0;text-decoration:none}.history-link:hover{text-decoration:underline}
+        .cv-disclaimer{background:rgba(245,182,158,.16);border:1px solid rgba(245,182,158,.4);padding:14px 16px;border-radius:14px;font-size:13px;color:#7a4332;line-height:1.65;margin-top:18px}
+        .cv-banner{background:rgba(141,185,240,.16);border:1px solid rgba(141,185,240,.4);padding:12px 14px;border-radius:12px;font-size:13px;color:#35557d;margin-top:12px}
+        .cv-empty{color:var(--muted);font-size:13px;line-height:1.6}
+        @media (max-width:1100px){.cv-grid,.info-grid,.evidence-grid{grid-template-columns:1fr}}
+        @media (max-width:700px){.location-head{flex-direction:column}.location-link{width:100%}.map-preview iframe{height:220px}}
+    </style>
+</head>
+<body>
+{% set status_classes = {'Verified':'v-ok','Partially Verified':'v-partial','Unverified':'v-bad','Unable to Verify':'v-unable'} %}
+{% set check_classes = {'matched':'c-ok','found':'c-ok','not_matched':'c-warn','not_found':'c-warn','unverified':'c-warn','conflict':'c-bad','error':'c-bad','access_denied':'c-warn','info':'c-neutral'} %}
+<div class="app-shell">
+    <div class="bg-particles" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <aside class="sidebar">
+        <div class="brand"><div class="brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="24" height="24" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 19 6v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-5"/></svg></div><div><h2>JobShield AI</h2><span>JOB RISK ANALYSIS</span></div></div>
+        <div class="nav-heading">MAIN MENU</div>
+        <nav class="navigation">
+            <a href="{{ url_for('dashboard') }}" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Dashboard</a>
+            <a href="{{ url_for('dashboard') }}#analyze" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>Analyze Job</a>
+            <a href="{{ url_for('resume_analyzer') }}" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5M9 13h6M9 17h4"/></svg></span>Resume Analyzer</a>
+            <a href="{{ url_for('company_verification') }}" class="nav-link active"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="m9 12 2 2 4-5"/><path d="M12 3 19 6v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/></svg></span>Company Verification</a>
+            <a href="{{ url_for('job_url_analyzer') }}" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg></span>Job URL Analyzer</a>
+        </nav>
+        <div class="sidebar-footer"><div class="mini-shield">&#128737;</div><h4>Verify Before You Trust</h4><p>Evidence-based checks only. A working website is not proof of legitimacy.</p><span>Transparent sources</span></div>
+    </aside>
+
+    <main class="main-content">
+        <div class="topbar">
+            <div><p class="breadcrumb">Workspace / Company Verification</p><h2>Company Verification</h2></div>
+            <div class="topbar-actions"><span class="status-badge"><span class="status-dot"></span> Evidence-based checks</span><span class="user-chip">Signed in as <strong>{{ current_user.username }}</strong></span></div>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}<div class="flash-stack">{% for category, message in messages %}<div class="flash flash-{{ category }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+        {% endwith %}
+
+        <section class="hero reveal">
+            <div class="hero-content">
+                <span class="hero-tag">&#10022; COMPANY VERIFICATION</span>
+                <h1>Check the Company<br><span>Behind the Job.</span></h1>
+                <p>Enter a company name and, if available, its official website. JobShield checks the site, domain consistency, careers page, and public details — and shows exactly what evidence it found.</p>
+            </div>
+        </section>
+
+        <div class="cv-grid">
+            <section class="cv-card reveal">
+                <h3>Search a Company</h3>
+                <p class="muted">The website is optional. If omitted, JobShield will test clearly labelled candidate domains derived from the company name.</p>
+                <form method="POST" action="{{ url_for('company_verification') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="cv-field">
+                        <label for="company_name">Company name</label>
+                        <input id="company_name" name="company_name" type="text" maxlength="200" required placeholder="e.g., Example Corp" value="{{ form.company_name }}">
+                    </div>
+                    <div class="cv-field">
+                        <label for="official_url">Official website URL (optional)</label>
+                        <input id="official_url" name="official_url" type="text" maxlength="500" placeholder="https://www.example.com" value="{{ form.official_url }}">
+                        <p class="cv-note">Enter the website you want checked. Localhost, private IP addresses, internal hostnames, embedded credentials, and non-standard ports are blocked.</p>
+                    </div>
+                    <div class="cv-field">
+                        <label for="job_title">Job title to check (optional)</label>
+                        <input id="job_title" name="job_title" type="text" maxlength="200" placeholder="e.g., Software Engineer" value="{{ form.job_title }}">
+                        <p class="cv-note">If provided, JobShield looks for an accessible individual job listing with the exact title. A match is supporting evidence only and cannot prove a specific posting is authentic.</p>
+                    </div>
+                    {% if error %}<div class="cv-error"><strong>Notice:</strong> {{ error }}</div>{% endif %}
+                    <button type="submit" class="primary-button" style="margin-top:14px;">Verify Company</button>
+                </form>
+                <div class="cv-disclaimer"><strong>Important:</strong> JobShield never marks a company as genuine only because its website loads. Every status is based on the evidence listed below, and public information can be incomplete or outdated.</div>
+            </section>
+
+            <section class="cv-card reveal">
+                <h3>Verification Status Guide</h3>
+                <p class="muted">Statuses used by JobShield.</p>
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                    <div><span class="cv-status v-ok">Verified</span><p class="cv-note">Strong accessible identity evidence plus independent corroboration, with no unresolved conflicts. This is supporting evidence, not a guarantee.</p></div>
+                    <div><span class="cv-status v-partial">Partially Verified</span><p class="cv-note">Meaningful positive evidence exists, but some important checks remain incomplete.</p></div>
+                    <div><span class="cv-status v-bad">Unverified</span><p class="cv-note">Accessible evidence is insufficient or contains a genuine identity conflict.</p></div>
+                    <div><span class="cv-status v-unable">Unable to Verify</span><p class="cv-note">Technical or safety limitations prevented meaningful verification (e.g., HTTP 403 access denied, DNS failure, timeout, or blocked access). These are not proof a company is fake.</p></div>
+                </div>
+            </section>
+        </div>
+
+        {% if viewing_record %}
+        <div class="cv-banner reveal" style="margin-top:20px;"><strong>Saved record:</strong> Showing a previously saved verification{% if viewing_record.created_at %} from {{ ist_display(viewing_record.created_at) if ist_display else viewing_record.created_at.strftime('%Y-%m-%d %H:%M') }}{% endif %}. <a class="history-link" href="{{ url_for('company_verification') }}">Start a new check</a></div>
+        {% endif %}
+
+        {% if result %}
+        {% set contact = result.get('contact_info', {}) %}
+        {% set contact_details = result.get('contact_details') or {} %}
+        {% set email_details = contact_details.get('emails', []) %}
+        {% set phone_details = contact_details.get('phones', []) %}
+        {% set address_details = contact_details.get('addresses', []) %}
+        <section class="cv-card reveal" style="margin-top:20px;">
+            <div class="result-head">
+                <div>
+                    <span class="cv-status {{ status_classes.get(result.get('status'), 'v-unable') }}">{{ result.get('status', 'Unable to Verify') }}</span>
+                    <h2 style="margin-top:12px;">{{ result.get('company_name', 'Company') }}</h2>
+                    <p class="checked">Last checked: {{ result.get('checked_display', result.get('checked_at', 'Unknown')) }}</p>
+                </div>
+            </div>
+            <div class="status-reason"><strong>Why this status:</strong> {{ result.get('status_reason', '') }}</div>
+
+            <div class="info-grid">
+                <div class="info-item"><h4>Company name</h4><div class="value">{{ result.get('company_name', 'Not available') }}</div></div>
+                <div class="info-item"><h4>Official website (confirmed by evidence)</h4>
+                    <div class="value">
+                        {% set official = result.get('official_website') %}
+                        {% set wi = result.get('website_identity') or {} %}
+                        {% set submitted = result.get('submitted_url') or wi.get('submitted_url') %}
+                        {% if official %}<a href="{{ official }}" target="_blank" rel="noopener noreferrer">{{ official }}</a>
+                        {% elif submitted %}<span class="cv-empty">Not confirmed by accessible evidence.</span><br><small style="color:var(--muted);font-weight:600;">Submitted URL (not confirmed): <a href="{{ submitted }}" target="_blank" rel="noopener noreferrer">{{ submitted }}</a></small>
+                        {% else %}<span class="cv-empty">Not confirmed by evidence</span>{% endif %}
+                    </div>
+                </div>
+                <div class="info-item"><h4>Submitted / recognized domain</h4><div class="value">
+                    {% set wi = result.get('website_identity') or {} %}
+                    {% if wi.get('recognized_domain') %}{{ wi.get('recognized_domain') }}{% elif result.get('domain') %}{{ result.get('domain') }}{% else %}<span class="cv-empty">Not available</span>{% endif %}
+                    {% if wi.get('name_alignment') %}<div style="margin-top:6px;font-size:12px;color:var(--muted);font-weight:600;">Domain-name alignment (weak signal only): {{ wi.get('name_alignment')|replace('_',' ') }}</div>{% endif %}
+                    <div style="margin-top:4px;font-size:12px;color:var(--muted);font-weight:600;">Submitted domain identification does not confirm official ownership.</div>
+                    {% if wi.get('access_status') and wi.get('access_status') != 'ok' %}<div style="margin-top:4px;font-size:12px;color:var(--muted);font-weight:600;">Content access: {{ wi.get('access_status')|replace('_',' ') }}</div>{% endif %}
+                </div>
+                <div class="info-item"><h4>Careers page</h4>
+                    <div class="value">
+                        {% set careers = result.get('careers_page') %}
+                        {% if careers %}<a href="{{ careers }}" target="_blank" rel="noopener noreferrer">{{ careers }}</a>
+                        {% else %}<span class="cv-empty">Not confirmed from accessible official evidence</span>{% endif %}
+                        {% set ie = result.get('independent_evidence') or {} %}
+                        {% if ie.get('status') == 'not_configured' %}<div style="margin-top:6px;font-size:12px;color:var(--muted);font-weight:600;">Independent public search: not configured (no external search performed).</div>
+                        {% elif ie.get('status') == 'unavailable' %}<div style="margin-top:6px;font-size:12px;color:var(--muted);font-weight:600;">Independent public search: configured but unavailable.</div>
+                        {% elif ie.get('status') in ('found','not_found') %}<div style="margin-top:6px;font-size:12px;color:var(--muted);font-weight:600;">Independent public search: {{ ie.get('status')|replace('_',' ') }} (references are unverified).</div>{% endif %}
+                    </div>
+                </div>
+                <div class="info-item"><h4>Public contact information</h4>
+                    <div class="value">
+                        {% if email_details or phone_details %}
+                            <ul>
+                                {% for item in email_details %}
+                                <li>Email: {{ item.get('value') }}
+                                    <span style="color:var(--muted);font-weight:600;font-size:12px;">— {{ item.get('verification', 'unverified')|capitalize }}; {% if item.get('sources') %}source: {% for source in item.get('sources', []) %}{% if source.startswith('http://') or source.startswith('https://') %}<a href="{{ source }}" target="_blank" rel="noopener noreferrer">{{ source }}</a>{% else %}{{ source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}source not recorded{% endif %}</span>
+                                </li>
+                                {% endfor %}
+                                {% for item in phone_details %}
+                                <li>Phone: {{ item.get('value') }}
+                                    <span style="color:var(--muted);font-weight:600;font-size:12px;">— {{ item.get('verification', 'unverified')|capitalize }}; {% if item.get('sources') %}source: {% for source in item.get('sources', []) %}{% if source.startswith('http://') or source.startswith('https://') %}<a href="{{ source }}" target="_blank" rel="noopener noreferrer">{{ source }}</a>{% else %}{{ source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}source not recorded{% endif %}</span>
+                                </li>
+                                {% endfor %}
+                            </ul>
+                        {% elif contact.get('emails') or contact.get('phones') %}
+                            <ul>
+                                {% for email in contact.get('emails', []) %}<li>Email: {{ email }} <span style="color:var(--muted);font-weight:600;font-size:12px;">— Unverified; source not recorded</span></li>{% endfor %}
+                                {% for phone in contact.get('phones', []) %}<li>Phone: {{ phone }} <span style="color:var(--muted);font-weight:600;font-size:12px;">— Unverified; source not recorded</span></li>{% endfor %}
+                            </ul>
+                        {% else %}<span class="cv-empty">No public contact details found on the checked pages.</span>{% endif %}
+                        {% if email_details or phone_details %}<p class="cv-note">Extracted from checked pages; not independently verified.</p>{% endif %}
+                    </div>
+                </div>
+                <div class="info-item"><h4>Company address</h4>
+                    <div class="value">
+                        {% if address_details %}
+                            <ul>
+                                {% for item in address_details %}
+                                <li>{{ item.get('value') }}
+                                    <span style="color:var(--muted);font-weight:600;font-size:12px;">— {{ item.get('verification', 'unverified')|capitalize }}; {% if item.get('sources') %}source: {% for source in item.get('sources', []) %}{% if source.startswith('http://') or source.startswith('https://') %}<a href="{{ source }}" target="_blank" rel="noopener noreferrer">{{ source }}</a>{% else %}{{ source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}source not recorded{% endif %}</span>
+                                </li>
+                                {% endfor %}
+                            </ul>
+                        {% elif contact.get('addresses') %}
+                            <ul>{% for address in contact.get('addresses', []) %}<li>{{ address }} <span style="color:var(--muted);font-weight:600;font-size:12px;">— Unverified; source not recorded</span></li>{% endfor %}</ul>
+                        {% else %}<span class="cv-empty">No reliable address found.</span>{% endif %}
+                    </div>
+                </div>
+                <div class="info-item" style="grid-column:1/-1;"><h4>Information sources</h4>
+                    <div class="value">
+                        {% if result.get('sources') %}
+                        <ul>
+                            {% for source in result.get('sources', []) %}
+                            <li>
+                                {% if source.get('url') and (source.get('url').startswith('http://') or source.get('url').startswith('https://')) %}
+                                <a href="{{ source.get('url') }}" target="_blank" rel="noopener noreferrer">{{ source.get('url') }}</a>
+                                {% else %}{{ source.get('url') }}{% endif %}
+                                <span style="color:var(--muted);font-weight:600;"> — {{ source.get('label') }}</span>
+                            </li>
+                            {% endfor %}
+                        </ul>
+                        {% else %}<span class="cv-empty">No sources were recorded.</span>{% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="location-card">
+                <div class="location-head">
+                    <div class="location-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="22" height="22" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg>
+                    </div>
+                    <div class="location-head-main">
+                        <h4>Company location (evidence-backed)</h4>
+                        <p>Registered/headquarters/other office addresses shown only when supported by accessible sources. A company address is not proof of the actual job work location.</p>
+                    </div>
+                </div>
+                {% if location and location.get('available') and location.get('locations') %}
+                    <div class="evidence-grid" style="margin-top:14px;">
+                        {% for loc in location.get('locations', []) %}
+                        <div class="evidence-box">
+                            <h4>{{ loc.get('office_type') or 'Office address (type not confirmed)' }}</h4>
+                            <p style="font-size:14px;color:#1a2332;line-height:1.7;margin:0 0 8px;"><strong>Address:</strong> {{ loc.get('address') }}</p>
+                            <p class="location-source"><strong>Source:</strong>
+                                {% if loc.get('source') and (loc.get('source').startswith('http://') or loc.get('source').startswith('https://')) %}
+                                    <a href="{{ loc.get('source') }}" target="_blank" rel="noopener noreferrer">{{ loc.get('source_title') or loc.get('source') }}</a>
+                                {% else %}<span class="cv-empty">Source URL not available</span>{% endif %}
+                            </p>
+                            <p class="location-source"><strong>Evidence:</strong> {{ loc.get('origin') or 'checked page' }}{% if loc.get('checked_at') %} (retrieved {{ loc.get('checked_at') }}){% endif %}</p>
+                            <p class="location-note">{{ loc.get('note') or 'Registered/headquarters/company address only; not the job work location.' }}</p>
+                            {% if loc.get('maps_url') %}
+                            <a class="location-link" style="margin-top:10px;" href="{{ loc.get('maps_url') }}" target="_blank" rel="noopener noreferrer">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                                View on Google Maps
+                            </a>
+                            {% if loc.get('preview_url') %}
+                            <div class="map-preview">
+                                <p class="cv-note" style="margin:10px 12px 8px;"><strong>Google Maps location preview</strong> (evidence-backed address only)</p>
+                                <iframe title="Google Maps location preview" src="{{ loc.get('preview_url') }}" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+                            </div>
+                            {% endif %}
+                            {% else %}
+                            <p class="cv-empty" style="margin-top:10px;">No validated map link available for this address.</p>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="cv-empty" style="margin-top:14px;"><strong>Company location not available.</strong> Company location could not be confirmed from available evidence.</p>
+                    <p class="location-note">No evidence-backed address was confirmed, so no map link is shown.</p>
+                {% endif %}
+            </div>
+
+            {% set page_info = result.get('page') %}
+            {% if page_info %}
+            <div class="job-box">
+                <h4>Website evidence</h4>
+                <p><strong>Checked URL:</strong>
+                    {% if page_info.get('final_url') %}<a class="history-link" href="{{ page_info.get('final_url') }}" target="_blank" rel="noopener noreferrer">{{ page_info.get('final_url') }}</a>{% else %}Not available{% endif %}
+                </p>
+                <p><strong>HTTP status:</strong> {{ page_info.get('http_status') or 'Not available' }}</p>
+                <p><strong>Page title:</strong> {{ page_info.get('title') or 'Not found' }}</p>
+                {% if page_info.get('site_name') %}<p><strong>Site name:</strong> {{ page_info.get('site_name') }}</p>{% endif %}
+                {% if page_info.get('description') %}<p><strong>Page description:</strong> {{ page_info.get('description') }}</p>{% endif %}
+                {% if page_info.get('headings') %}<p><strong>Main headings:</strong> {{ page_info.get('headings')|join(' | ') }}</p>{% endif %}
+                {% if page_info.get('truncated') %}<p><strong>Note:</strong> Page content was truncated at the safety size limit.</p>{% endif %}
+            </div>
+            {% endif %}
+        </section>
+
+        <section class="cv-card reveal" style="margin-top:20px;">
+            <h3>What Was Checked</h3>
+            <p class="muted">Evidence is separated into confirmed, unavailable, and technical/conflict results. Missing information is not treated as negative evidence.</p>
+            {% set passed = result.get('passed_checks', []) %}
+            {% set failed = result.get('failed_checks', []) %}
+            {% set technical = result.get('technical_checks', []) %}
+            {% set unavailable = result.get('unavailable_checks', result.get('inconclusive_checks', [])) %}
+            <div class="evidence-grid">
+                <div class="evidence-box">
+                    <h4>Confirmed / supporting evidence</h4>
+                    <ul class="check-list">
+                        {% for check in passed %}
+                        <li class="check-row">
+                            <span class="check-pill {{ check_classes.get(check.get('result'), 'c-neutral') }}">{{ check.get('result', 'info')|replace('_', ' ') }}</span>
+                            <div class="check-body">
+                                <strong>{{ check.get('label') }}</strong>
+                                <p>{{ check.get('detail') }}</p>
+                                {% if check.get('source') and (check.get('source').startswith('http://') or check.get('source').startswith('https://')) %}<p><a href="{{ check.get('source') }}" target="_blank" rel="noopener noreferrer">{{ check.get('source') }}</a></p>{% endif %}
+                            </div>
+                        </li>
+                        {% else %}
+                        <li><span class="cv-empty">No confirmed supporting evidence was collected.</span></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                <div class="evidence-box">
+                    <h4>Conflicts / failed checks</h4>
+                    <ul class="check-list">
+                        {% for check in failed %}
+                        <li class="check-row">
+                            <span class="check-pill {{ check_classes.get(check.get('result'), 'c-neutral') }}">{{ check.get('result', 'info')|replace('_', ' ') }}</span>
+                            <div class="check-body">
+                                <strong>{{ check.get('label') }}</strong>
+                                <p>{{ check.get('detail') }}</p>
+                                {% if check.get('source') and (check.get('source').startswith('http://') or check.get('source').startswith('https://')) %}<p><a href="{{ check.get('source') }}" target="_blank" rel="noopener noreferrer">{{ check.get('source') }}</a></p>{% endif %}
+                            </div>
+                        </li>
+                        {% else %}
+                        <li><span class="cv-empty">No conflicts were detected.</span></li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+            {% if technical %}
+            <div class="job-box" style="margin-top:16px;">
+                <h4>Technical access limitations (not legitimacy evidence)</h4>
+                <ul class="check-list">
+                    {% for check in technical %}
+                    <li class="check-row">
+                        <span class="check-pill {{ check_classes.get(check.get('result'), 'c-neutral') }}">{{ check.get('result', 'info')|replace('_', ' ') }}</span>
+                        <div class="check-body">
+                            <strong>{{ check.get('label') }}</strong>
+                            <p>{{ check.get('detail') }}</p>
+                            {% if check.get('source') and (check.get('source').startswith('http://') or check.get('source').startswith('https://')) %}<p><a href="{{ check.get('source') }}" target="_blank" rel="noopener noreferrer">{{ check.get('source') }}</a></p>{% endif %}
+                        </div>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+            {% if unavailable %}
+            <div class="job-box" style="margin-top:16px;">
+                <h4>Unavailable / not independently confirmed</h4>
+                <ul class="check-list">
+                    {% for check in unavailable %}
+                    <li class="check-row">
+                        <span class="check-pill {{ check_classes.get(check.get('result'), 'c-neutral') }}">{{ check.get('result', 'info')|replace('_', ' ') }}</span>
+                        <div class="check-body">
+                            <strong>{{ check.get('label') }}</strong>
+                            <p>{{ check.get('detail') }}</p>
+                            {% if check.get('source') and (check.get('source').startswith('http://') or check.get('source').startswith('https://')) %}<p><a href="{{ check.get('source') }}" target="_blank" rel="noopener noreferrer">{{ check.get('source') }}</a></p>{% endif %}
+                        </div>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            <div class="evidence-grid">
+                <div class="evidence-box">
+                    <h4>Matching information</h4>
+                    <ul>
+                        {% for item in result.get('matching', []) %}
+                        <li>
+                            {% if item is mapping %}
+                                <strong>{{ item.get('field', 'evidence')|replace('_', ' ')|title }}:</strong> {{ item.get('value', 'Not available') }}
+                                {% if item.get('source') %}
+                                    <span style="color:var(--muted);font-weight:600;">(source:
+                                        {% if item.get('source').startswith('http://') or item.get('source').startswith('https://') %}
+                                            <a href="{{ item.get('source') }}" target="_blank" rel="noopener noreferrer">{{ item.get('source') }}</a>
+                                        {% else %}{{ item.get('source') }}{% endif %})
+                                    </span>
+                                {% endif %}
+                            {% else %}
+                                {{ item }}
+                            {% endif %}
+                        </li>
+                        {% else %}
+                        <li>No matching evidence was found.</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+                <div class="evidence-box">
+                    <h4>Conflicting or missing information</h4>
+                    <ul>
+                        {% for item in result.get('conflicts', []) %}<li>{{ item }}</li>{% else %}<li>No direct conflicts were detected in the collected information.</li>{% endfor %}
+                    </ul>
+                </div>
+            </div>
+            <div class="job-box">
+                <h4>Job posting confirmation</h4>
+                {% set job = result.get('job_check', {}) %}
+                {% set job_labels = {'exact_listing_match':'Individual job listing with exact title found (not an authenticity guarantee)','terms_only':'Job-title terms found on careers page only','not_confirmed':'Job title not independently confirmed','found_on_careers_page':'Job title terms found on careers page (indicative only)','not_found':'Job title not independently confirmed','cannot_confirm':'Could not independently confirm the job','no_careers_page':'No careers page found','no_job_title':'No job title provided','not_requested':'No job title provided'} %}
+                <p><strong>{{ job_labels.get(job.get('result'), 'Not confirmed') }}.</strong> {{ job.get('detail', '') }}</p>
+                <p class="cv-note" style="margin-top:6px;">Exact title match means an accessible listing title matched; it does not prove the recruitment ad is authentic. Confirm via the official application channel.</p>
+                {% if job.get('source') %}<p style="margin-top:6px;"><a class="history-link" href="{{ job.get('source') }}" target="_blank" rel="noopener noreferrer">{{ job.get('source') }}</a></p>{% endif %}
+            </div>
+            {% if result.get('limitations') %}
+            <div class="job-box">
+                <h4>Limits of this check</h4>
+                <ul style="padding-left:18px;margin:0;">
+                    {% for item in result.get('limitations', []) %}<li style="font-size:13px;color:var(--ink-soft);line-height:1.6;margin-bottom:6px;">{{ item }}</li>{% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            {% if result.get('candidates') %}
+            <div class="job-box">
+                <h4>Websites checked</h4>
+                <ul class="candidate-list">
+                    {% for candidate in result.get('candidates', []) %}
+                    <li>
+                        <strong>{{ candidate.get('label', 'Website') }}:</strong>
+                        {% if candidate.get('url') and (candidate.get('url').startswith('http://') or candidate.get('url').startswith('https://')) %}
+                        <a href="{{ candidate.get('url') }}" target="_blank" rel="noopener noreferrer">{{ candidate.get('url') }}</a>
+                        {% else %}{{ candidate.get('url') }}{% endif %}
+                        — {% if candidate.get('accessible') is sameas true %}accessible{% elif candidate.get('accessible') is sameas false %}{% if candidate.get('checked') %}not accessible{% else %}not checked{% endif %}{% else %}{% if candidate.get('checked') %}checked (status unknown){% else %}not checked{% endif %}{% endif %}{% if candidate.get('http_status') %}; HTTP {{ candidate.get('http_status') }}{% endif %}{% if candidate.get('title') %}; title: {{ candidate.get('title') }}{% endif %}{% if candidate.get('note') %}; {{ candidate.get('note') }}{% endif %}
+                    </li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+
+            <div class="cv-disclaimer"><strong>Reminder:</strong> Verification is based only on the pages checked at the time shown above. A website being accessible does not prove that a company or job offer is genuine. Always confirm application channels and recruiter identities independently.</div>
+        </section>
+        {% endif %}
+
+        <section class="cv-card reveal" style="margin-top:20px;">
+            <h3>Your Verification History</h3>
+            <p class="muted">Saved checks for your account.</p>
+            {% if history %}
+            <div class="history-list">
+                {% for item in history %}
+                <div class="history-row">
+                    <div class="h-main">
+                        <strong>{{ item.company_name }}</strong>
+                        <small>{{ item.created_at.strftime('%Y-%m-%d %H:%M') if item.created_at else '' }}{% if item.submitted_url %} — {{ item.submitted_url }}{% endif %}</small>
+                    </div>
+                    <div class="h-act">
+                        <span class="cv-status {{ status_classes.get(item.verification_status, 'v-unable') }}" style="padding:5px 12px;font-size:11px;">{{ item.verification_status }}</span>
+                        <a class="history-link" href="{{ url_for('company_verification_record', record_id=item.id) }}">View</a>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="cv-empty">No saved verification records yet. Run your first company check above.</p>
+            {% endif %}
+        </section>
+
+        <footer class="dashboard-footer reveal" style="margin-top:24px;"><div><strong>&#128737; JobShield AI</strong><p>Company verification shows evidence and sources; it never guarantees legitimacy.</p></div><span>Student Research Prototype | 2026</span></footer>
+    </main>
+</div>
+<script>
+(() => {
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => { entries.forEach(e => { if (e.isIntersecting){ e.target.classList.add('visible'); io.unobserve(e.target);} }); }, {threshold:0.12});
+    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+  } else {
+    document.querySelectorAll('.reveal').forEach(el => el.classList.add('visible'));
+  }
+})();
+</script>
+</body>
+</html>

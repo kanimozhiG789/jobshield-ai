@@ -3,257 +3,640 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>JobShield AI</title>
-
-    <style>
-        * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-            font-family: Arial, sans-serif;
-        }
-
-        body {
-            background: #f4f7fb;
-            color: #1e293b;
-        }
-
-        header {
-            background: #0f172a;
-            color: white;
-            padding: 25px 40px;
-        }
-
-        header h1 {
-            font-size: 28px;
-        }
-
-        header p {
-            color: #cbd5e1;
-            margin-top: 8px;
-        }
-
-        .container {
-            max-width: 1000px;
-            margin: 30px auto;
-            padding: 20px;
-        }
-
-        .card {
-            background: white;
-            padding: 25px;
-            border-radius: 14px;
-            margin-bottom: 25px;
-            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
-        }
-
-        h2 {
-            margin-bottom: 15px;
-            color: #0f172a;
-        }
-
-        textarea {
-            width: 100%;
-            min-height: 180px;
-            padding: 15px;
-            border: 1px solid #cbd5e1;
-            border-radius: 10px;
-            font-size: 15px;
-            resize: vertical;
-        }
-
-        button {
-            margin-top: 15px;
-            background: #2563eb;
-            color: white;
-            border: none;
-            padding: 14px 25px;
-            border-radius: 8px;
-            font-size: 16px;
-            cursor: pointer;
-        }
-
-        button:hover {
-            background: #1d4ed8;
-        }
-
-        .result {
-            background: #fff7ed;
-            border-left: 5px solid #f97316;
-            padding: 20px;
-            border-radius: 8px;
-        }
-
-        .score {
-            font-size: 30px;
-            color: #2563eb;
-            font-weight: bold;
-            margin-top: 10px;
-        }
-
-        ul {
-            padding-left: 25px;
-        }
-
-        li {
-            margin-bottom: 12px;
-        }
-
-        .checklist {
-            list-style: none;
-            padding-left: 0;
-        }
-
-        .checklist li {
-            padding: 12px;
-            border-bottom: 1px solid #e2e8f0;
-        }
-
-        .warning {
-            color: #c2410c;
-        }
-
-        .notice {
-            background: #eff6ff;
-            padding: 15px;
-            border-radius: 8px;
-            margin-top: 15px;
-        }
-
-        footer {
-            text-align: center;
-            padding: 25px;
-            color: #64748b;
-        }
-
-        .empty {
-            color: #64748b;
-        }
-    </style>
+    <title>JobShield AI | Job Risk Analysis</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-
 <body>
-
-<header>
-    <h1>🛡️ JobShield AI</h1>
-    <p>Intelligent Job Risk Analysis and Verification Assistant</p>
-</header>
-
-<div class="container">
-
-    <div class="card">
-        <h2>Analyze Job Advertisement</h2>
-
-        <p style="margin-bottom:15px;">
-            Paste the job advertisement below to analyse
-            suspicious indicators.
-        </p>
-
-        <form method="POST">
-
-            <textarea
-                name="job_text"
-                placeholder="Paste job advertisement here..."
-                required>{{ job_text }}</textarea>
-
-            <button type="submit">🔍 Analyze Job</button>
-
-        </form>
+<div class="app-shell">
+    <div class="bg-particles" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span><span></span>
     </div>
 
-    {% if result %}
-
-    <div class="card">
-
-        <h2>Analysis Result</h2>
-
-        <div class="result">
-
-            <h3 class="warning">{{ result }}</h3>
-
-            <p style="margin-top:10px;">
-                Please verify job details independently.
-            </p>
-
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="24" height="24" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 19 6v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-5"/></svg>
+            </div>
+            <div>
+                <h2>JobShield AI</h2>
+                <span>JOB RISK ANALYSIS</span>
+            </div>
         </div>
 
-        <p class="score">
-            {{ score }}%
-        </p>
+        <div class="nav-heading">MAIN MENU</div>
+        <nav class="navigation">
+            <a href="#dashboard" class="nav-link active">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>
+                Dashboard
+            </a>
+            <a href="#analyze" class="nav-link">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                Analyze Job
+            </a>
+            <a href="{{ url_for('resume_analyzer') }}" class="nav-link">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5M9 13h6M9 17h4"/></svg></span>
+                Resume Analyzer
+            </a>
+            <a href="#assistant" class="nav-link">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M12 3v2M12 19v2M4.2 7.2l1.8 1M18 15.8l1.8 1M3 12h2M19 12h2M4.2 16.8l1.8-1M18 8.2l1.8-1"/><circle cx="12" cy="12" r="3.2"/></svg></span>
+                AI Assistant
+            </a>
+            <a href="{{ url_for('company_verification') }}" class="nav-link">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="m9 12 2 2 4-5"/><path d="M12 3 19 6v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/></svg></span>
+                Company Verification
+            </a>
+            <a href="{{ url_for('job_url_analyzer') }}" class="nav-link">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg></span>
+                Job URL Analyzer
+            </a>
+            {% if current_user.is_authenticated and current_user.is_admin %}
+            <a href="{{ url_for('admin_dashboard') }}" class="nav-link">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M12 3 20 6v5c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6l8-3Z"/><path d="M8 12h8M12 8v8"/></svg></span>
+                Admin Dashboard
+            </a>
+            {% endif %}
+        </nav>
 
-        <p>Model fraud-label score</p>
+        <div class="nav-heading">MORE</div>
+        <nav class="navigation">
+            <a href="#safety" class="nav-link">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M12 3 20 6v5c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6l8-3Z"/></svg></span>
+                Safety Tips
+            </a>
+            <a href="#history" class="nav-link">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/></svg></span>
+                Analysis History
+            </a>
+            <span class="nav-link disabled">
+                <span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M4 19h16M7 16V9M12 16V5M17 16v-7"/></svg></span>
+                Reports
+                <small>Coming Soon</small>
+            </span>
+        </nav>
 
-        <div class="notice">
-            <strong>Note:</strong>
-            This model score is not proof of fraud.
+        <div class="sidebar-footer">
+            <div class="mini-shield">&#128737;</div>
+            <h4>Stay Protected</h4>
+            <p>Think smart. Verify every opportunity.</p>
+            <span>Student Research Prototype</span>
+        </div>
+    </aside>
+
+    <main class="main-content" id="dashboard">
+        <div class="topbar">
+            <div>
+                <p class="breadcrumb">Workspace / Dashboard</p>
+                <h2>Dashboard Overview</h2>
+            </div>
+            <div class="topbar-actions">
+                <span class="status-badge"><span class="status-dot"></span> System Ready</span>
+                {% if current_user.is_authenticated %}
+                <span class="user-chip">Signed in as <strong>{{ current_user.username }}</strong></span>
+                <form method="POST" action="{{ url_for('auth.logout') }}" class="logout-form" id="logout-form">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="button" class="topbar-button logout-trigger" id="logout-trigger" aria-haspopup="dialog" aria-controls="logout-modal">
+                        <span class="logout-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="18" height="18">
+                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                                <polyline points="16 17 21 12 16 7"/>
+                                <line x1="21" y1="12" x2="9" y2="12"/>
+                            </svg>
+                        </span>
+                        <span class="logout-label">Logout</span>
+                    </button>
+                </form>
+                {% else %}
+                <a href="{{ url_for('auth.login') }}" class="topbar-button auth-link">Login</a>
+                <a href="{{ url_for('auth.register') }}" class="topbar-button auth-link auth-link-primary">Register</a>
+                {% endif %}
+            </div>
         </div>
 
-    </div>
-
-    <div class="card">
-
-        <h2>⚠️ Detected Indicators</h2>
-
-        {% if warnings %}
-
-        <ul>
-            {% for warning in warnings %}
-            <li>{{ warning }}</li>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}
+        <div class="flash-stack">
+            {% for category, message in messages %}
+            <div class="flash flash-{{ category }}">{{ message }}</div>
             {% endfor %}
-        </ul>
+        </div>
+        {% endif %}
+        {% endwith %}
 
-        {% else %}
+        <section class="hero reveal">
+            <div class="hero-content">
+                <span class="hero-tag">&#10022; AI-POWERED JOB SAFETY</span>
+                <h1>Stay Ahead of<br><span>Job Scams.</span></h1>
+                <p>Your intelligent assistant for identifying suspicious job advertisements and making safer career decisions.</p>
+                <a href="#analyze" class="primary-button">Analyze a Job <span class="btn-arrow">&rarr;</span></a>
+            </div>
+            <div class="shield-visual parallax-float" aria-hidden="true">
+                <div class="shield-glow"></div>
+                <div class="shield-ring"></div>
+                <div class="shield-ring ring-2"></div>
+                <div class="shield-circle">
+                    <svg class="shield-svg" viewBox="0 0 120 140" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Security shield">
+                        <defs>
+                            <linearGradient id="shieldG" x1="0%" y1="0%" x2="0%" y2="100%">
+                                <stop offset="0%" style="stop-color:#ffffff;stop-opacity:0.95" />
+                                <stop offset="45%" style="stop-color:#8DB9F0;stop-opacity:0.9" />
+                                <stop offset="100%" style="stop-color:#5f93d6;stop-opacity:0.95" />
+                            </linearGradient>
+                            <linearGradient id="shieldInner" x1="0%" y1="0%" x2="100%" y2="100%">
+                                <stop offset="0%" style="stop-color:#F5B69E;stop-opacity:0.9" />
+                                <stop offset="100%" style="stop-color:#8DB9F0;stop-opacity:0.9" />
+                            </linearGradient>
+                            <filter id="softShadow" x="-20%" y="-10%" width="140%" height="140%">
+                                <feDropShadow dx="0" dy="8" stdDeviation="4" flood-color="#5a7fb5" flood-opacity="0.35"/>
+                            </filter>
+                        </defs>
+                        <path d="M60 8 L108 28 L108 68 C108 98 86 122 60 134 C34 122 12 98 12 68 L12 28 Z" fill="url(#shieldG)" stroke="rgba(255,255,255,0.9)" stroke-width="2.5" filter="url(#softShadow)"/>
+                        <path d="M60 22 L96 38 L96 70 C96 93 79 111 60 121 C41 111 24 93 24 70 L24 38 Z" fill="none" stroke="rgba(255,255,255,0.75)" stroke-width="1.5"/>
+                        <path d="M46 68 L56 78 L76 54" fill="none" stroke="url(#shieldInner)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+                        <circle cx="60" cy="66" r="24" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="1.2"/>
+                    </svg>
+                    <span>AI PROTECTED</span>
+                </div>
+                <div class="orbit-dot dot-a"></div>
+                <div class="orbit-dot dot-b"></div>
+                <div class="orbit-dot dot-c"></div>
+            </div>
+        </section>
 
-        <p class="empty">
-            No indicators matched our basic warning rules.
-        </p>
+        <section class="section-heading reveal">
+            <div>
+                <h2>Platform Overview</h2>
+                <p>Your job safety workspace</p>
+            </div>
+            <span class="live-label"><span class="live-dot"></span> READY TO ANALYZE</span>
+        </section>
 
+                <section class="stats-grid reveal-stagger">
+            <div class="stat-card reveal">
+                <div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></div>
+                <p>Total Jobs Analyzed</p>
+                <h3>{{ stats.total }}</h3>
+                <span>Your account history</span>
+                <div class="stat-bar"><div class="stat-bar-fill" style="--w:{{ [stats.total * 8, 100]|min }}%"></div></div>
+            </div>
+            <div class="stat-card reveal">
+                <div class="stat-icon peach"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3Z"/><path d="M18.5 14.5 19.4 17l2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.5Z"/></svg></div>
+                <p>Suspicious Flags</p>
+                <h3>{{ stats.suspicious }}</h3>
+                <span>{% if stats.total %}{{ ((stats.suspicious / stats.total) * 100)|round(1) }}% of analyses{% else %}No analyses yet{% endif %}</span>
+                <div class="stat-bar"><div class="stat-bar-fill peach" style="--w:{{ ((stats.suspicious / (stats.total or 1)) * 100)|round(1) }}%"></div></div>
+            </div>
+            <div class="stat-card reveal">
+                <div class="stat-icon green"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 12 2 2 4-5"/><path d="M12 3 19 6v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/></svg></div>
+                <p>Safe / Lower-Risk</p>
+                <h3>{{ stats.safe }}</h3>
+                <span>{% if stats.total %}{{ ((stats.safe / stats.total) * 100)|round(1) }}% of analyses{% else %}No analyses yet{% endif %}</span>
+                <div class="stat-bar"><div class="stat-bar-fill" style="--w:{{ ((stats.safe / (stats.total or 1)) * 100)|round(1) }}%"></div></div>
+            </div>
+            <div class="stat-card reveal">
+                <div class="stat-icon blue"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19h16M7 16V9M12 16V5M17 16v-7"/></svg></div>
+                <p>Avg. Fraud Score</p>
+                <h3>{{ stats.avg_score }}%</h3>
+                <span>Model fraud-label average</span>
+                <div class="stat-bar"><div class="stat-bar-fill" style="--w:{{ stats.avg_score }}%"></div></div>
+            </div>
+        </section>
+
+        <section class="insights-grid reveal-stagger">
+            <div class="insight-card reveal">
+                <h3>Analysis Activity</h3>
+                <span class="insight-sub">Your last 7 days (real data)</span>
+                <div class="chart-wrap">
+                    <canvas id="activityChart" height="180" aria-label="Weekly analysis activity chart" role="img"></canvas>
+                    {% if stats.total == 0 %}<p class="chart-empty">No analyses yet. Run your first check to populate this chart.</p>{% endif %}
+                </div>
+            </div>
+            <div class="insight-card reveal">
+                <h3>Risk Distribution</h3>
+                <span class="insight-sub">Your fraud-label score buckets</span>
+                <div class="chart-wrap chart-wrap-donut">
+                    <canvas id="riskChart" height="180" aria-label="Risk distribution chart" role="img"></canvas>
+                    {% if stats.total == 0 %}<p class="chart-empty">No data yet.</p>{% endif %}
+                </div>
+            </div>
+            <div class="insight-card reveal" id="history">
+                <h3>Recent Analysis History</h3>
+                <span class="insight-sub">Your latest real checks</span>
+                {% if stats.recent %}
+                <div class="history-list">
+                    {% for item in stats.recent %}
+                    <div class="history-item">
+                        <div class="history-main">
+                            <span class="history-result {{ 'is-suspicious' if 'suspicious' in item.result|lower else 'is-safe' }}">{{ item.result }}</span>
+                            <span class="history-preview">{{ item.preview }}{% if item.preview|length >= 120 %}...{% endif %}</span>
+                        </div>
+                        <div class="history-meta">
+                            <span class="history-score">{{ item.score }}%</span>
+                            <span class="history-source">{{ item.source|upper }}</span>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                {% else %}
+                <div class="history-empty">
+                    <p>No analysis history yet.</p>
+                    <p class="muted">Your completed text/OCR analyses will appear here.</p>
+                </div>
+                {% endif %}
+            </div>
+        </section>
+
+        <section class="section-heading reveal" id="analyze">
+            <div>
+                <h2>Analyze Job Advertisement</h2>
+                <p>Check a job opportunity before applying.</p>
+            </div>
+        </section>
+
+        <section class="analysis-layout reveal-stagger">
+            <div class="card analysis-card reveal">
+                <div class="card-heading">
+                    <div>
+                        <h2>Job Advertisement Input</h2>
+                        <p>Paste the job description below.</p>
+                    </div>
+                    <span class="input-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="22" height="22"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5M9 13h6M9 17h4"/></svg></span>
+                </div>
+
+                <form method="POST">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="job_text">Job Advertisement Details</label>
+                    <textarea id="job_text" name="job_text" placeholder="Paste the complete job advertisement here...
+
+Example:
+Company Name:
+Job Role:
+Salary:
+Requirements:
+Contact Details:" required>{{ job_text }}</textarea>
+                    <div class="form-note"><span class="note-icon">&#128274;</span> Your advertisement will be analyzed by the JobShield AI detection system.</div>
+                    <button type="submit" class="primary-button">Analyze Job Advertisement</button>
+                </form>
+
+                <div class="card-heading" style="margin-top: 30px;">
+                    <div>
+                        <h2>Upload Job Poster</h2>
+                        <p>Upload an image or PDF of a job advertisement.</p>
+                    </div>
+                    <span class="input-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="22" height="22"><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/><path d="M12 4v12M8 8l4-4 4 4"/></svg></span>
+                </div>
+
+                <form action="{{ url_for('upload_job') }}" method="POST" enctype="multipart/form-data">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="job_file">Select Job Poster</label>
+                    <input type="file" id="job_file" name="job_file" accept=".png,.jpg,.jpeg,.pdf" required>
+                    <div class="form-note"><span class="note-icon">&#128196;</span> OCR extracts text from your uploaded poster and sends it for ML analysis.</div>
+                    <button type="submit" class="primary-button">Upload &amp; Analyze</button>
+                    <p style="font-size: 12px; margin-top: 12px; color: var(--muted);">Supported formats: PNG, JPG, JPEG and PDF. Maximum file size: 8 MB.</p>
+                </form>
+            </div>
+
+            <div class="card information-card reveal">
+                <div class="information-icon">&#128737;</div>
+                <h2>Think Before You Apply</h2>
+                <p>Not every online job opportunity is genuine. Verify important details before sharing information or accepting an offer.</p>
+                <div class="information-points">
+                    <div><span>&#10003;</span> Check company authenticity</div>
+                    <div><span>&#10003;</span> Review salary claims</div>
+                    <div><span>&#10003;</span> Identify suspicious requests</div>
+                </div>
+            </div>
+        </section>
+
+        {% if upload_error %}
+        <section class="card reveal" style="margin-top: 20px;">
+            <div class="notice"><strong>Upload Notice:</strong> {{ upload_error }}</div>
+        </section>
         {% endif %}
 
-    </div>
+        {% if result %}
+        <section class="section-heading reveal">
+            <div>
+                <h2>Analysis Results</h2>
+                <p>Machine learning analysis of your advertisement.</p>
+            </div>
+        </section>
 
-    <div class="card">
+        <section class="card result-card reveal">
+            <div class="result-header">
+                <div>
+                    <span class="result-label">PREDICTION RESULT</span>
+                    <h2>{{ result }}</h2>
+                </div>
+                <div class="risk-score">
+                    <span>{{ score }}%</span>
+                    <small>Model fraud-label score</small>
+                </div>
+            </div>
+            <div class="notice"><strong>Important:</strong> This score represents the model's prediction. It is not proof that a job is fraudulent or genuine. Always verify the opportunity independently.</div>
+        </section>
 
-        <h2>🛡️ Smart Verification Checklist</h2>
+        <section class="card reveal" id="assistant">
+            <div class="card-heading chat-heading">
+                <div>
+                    <h2><span class="ai-head-icon">&#10022;</span> AI Assistant</h2>
+                    <p>Ask follow-up questions about this job analysis.</p>
+                </div>
+                <div class="chat-heading-actions">
+                    <span class="ai-badge">POWERED BY OLLAMA</span>
+                    <button type="button" id="new-chat-btn" class="secondary-button">New Chat</button>
+                </div>
+            </div>
 
-        <ul class="checklist">
+            {% if explanation %}
+            <div class="ai-response" id="initial-explanation">
+                <strong>Initial explanation:</strong>
+                <p>{{ explanation }}</p>
+            </div>
+            {% else %}
+            <div class="ai-response ai-response-muted" id="initial-explanation">
+                Analyze a job to give the assistant full context. You can still ask general job-safety questions.
+            </div>
+            {% endif %}
 
-            {% for item in checklist %}
+            <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
 
-            <li>
-                <label>
-                    <input type="checkbox">
-                    {{ item }}
-                </label>
-            </li>
+            <form id="chat-form" class="chat-form">
+                <label for="chat-input" class="chat-label">Your question</label>
+                <div class="chat-input-row">
+                    <textarea id="chat-input" class="chat-input" rows="3" placeholder="Ask about this job, e.g. 'Why is the salary risky?'" required></textarea>
+                    <button type="submit" id="send-chat-btn" class="primary-button chat-send-btn">Send</button>
+                </div>
+                <p id="chat-status" class="chat-status">Session chat only. History clears on refresh or New Chat.</p>
+            </form>
+        </section>
 
-            {% endfor %}
+        <section class="card reveal">
+            <div class="card-heading">
+                <div>
+                    <h2>&#9888; Suspicious Indicators</h2>
+                    <p>Potential warning signs identified by basic rules.</p>
+                </div>
+            </div>
+            {% if warnings %}
+            <ul class="warning-list">
+                {% for warning in warnings %}
+                <li><span>&#9888;</span> {{ warning }}</li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="empty">No indicators matched our basic warning rules. This does not guarantee that the job is safe.</p>
+            {% endif %}
+        </section>
 
-        </ul>
+        <section class="card reveal" id="verification">
+            <div class="card-heading">
+                <div>
+                    <h2>&#10003; Smart Verification Checklist</h2>
+                    <p>Review these points before applying.</p>
+                </div>
+            </div>
+            <ul class="checklist">
+                {% for item in checklist %}
+                <li><label><input type="checkbox"> {{ item }}</label></li>
+                {% endfor %}
+            </ul>
+        </section>
+        {% endif %}
 
-    </div>
+        <section class="section-heading reveal" id="safety">
+            <div>
+                <h2>Stay Safe Online</h2>
+                <p>Simple practices for safer job searching.</p>
+            </div>
+        </section>
 
-    {% endif %}
+        <section class="safety-grid reveal-stagger">
+            <div class="safety-card reveal">
+                <span class="safety-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="26" height="26"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+                <h3>Verify the Company</h3>
+                <p>Visit the official company website and careers page.</p>
+            </div>
+            <div class="safety-card reveal">
+                <span class="safety-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="26" height="26"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/></svg></span>
+                <h3>Protect Your Data</h3>
+                <p>Do not share sensitive personal or financial information carelessly.</p>
+            </div>
+            <div class="safety-card reveal">
+                <span class="safety-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="26" height="26"><path d="M12 3 20 6v5c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6l8-3Z"/><path d="m9 12 2 2 4-5"/></svg></span>
+                <h3>Avoid Upfront Fees</h3>
+                <p>Be cautious of recruitment requests asking for advance payments.</p>
+            </div>
+        </section>
 
-    <div class="card">
-
-        <h2>🤖 Job Safety Tips</h2>
-
-        <ul>
-            <li>Verify the employer using its official website.</li>
-            <li>Be cautious about upfront payment requests.</li>
-            <li>Check recruiter contact details independently.</li>
-            <li>Protect your personal and financial information.</li>
-        </ul>
-
-    </div>
-
+        <footer class="dashboard-footer reveal">
+            <div>
+                <strong>&#128737; JobShield AI</strong>
+                <p>Intelligent Job Risk Analysis and Verification Assistant</p>
+            </div>
+            <span>Student Research Prototype | 2026</span>
+        </footer>
+    </main>
 </div>
 
-<footer>
-    JobShield AI | Student Research Prototype
-</footer>
+<div class="logout-modal" id="logout-modal" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="logout-modal-title">
+    <div class="logout-modal-backdrop" id="logout-modal-backdrop"></div>
+    <div class="logout-modal-card" role="document">
+        <div class="logout-modal-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="24" height="24">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                <polyline points="16 17 21 12 16 7"/>
+                <line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+        </div>
+        <h3 id="logout-modal-title">Log out of JobShield AI?</h3>
+        <p>Are you sure you want to log out?</p>
+        <div class="logout-modal-actions">
+            <button type="button" class="logout-btn logout-btn-cancel" id="logout-cancel">Cancel</button>
+            <button type="button" class="logout-btn logout-btn-confirm" id="logout-confirm">
+                <span>Logout</span>
+            </button>
+        </div>
+    </div>
+</div>
 
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script>
+    (function () {
+        const form = document.getElementById('chat-form');
+        const input = document.getElementById('chat-input');
+        const messages = document.getElementById('chat-messages');
+        const statusEl = document.getElementById('chat-status');
+        const newChatBtn = document.getElementById('new-chat-btn');
+        const sendBtn = document.getElementById('send-chat-btn');
+        const csrfToken = {{ csrf_token()|tojson }};
+        const stats = {{ stats | tojson }};
+        const palette = { blue:'#8DB9F0', peach:'#F5B69E', navy:'#26364A', lav:'#D8D6EB', grid:'rgba(38,54,74,.08)' };
+        function renderCharts() {
+            if (typeof Chart === 'undefined') return;
+            const a = document.getElementById('activityChart');
+            if (a) {
+                const max = Math.max(1, ...(stats.activity_counts || [0]));
+                new Chart(a, { type:'bar', data:{ labels: stats.activity_labels||[], datasets:[{label:'Analyses', data: stats.activity_counts||[], backgroundColor:'rgba(141,185,240,.75)', hoverBackgroundColor:'#F5B69E', borderRadius:8, borderSkipped:false}] }, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:{display:false}, ticks:{color:'#6d7e91'}}, y:{beginAtZero:true, suggestedMax:max+1, ticks:{precision:0,color:'#6d7e91'}, grid:{color:palette.grid}} } } });
+            }
+            const r = document.getElementById('riskChart');
+            if (r) {
+                const data = stats.risk_counts || [0,0,0,0,0];
+                const total = data.reduce((s,n)=>s+n,0);
+                new Chart(r, { type:'doughnut', data:{ labels: stats.risk_labels||[], datasets:[{ data: total?data:[1], backgroundColor: total?['#8DB9F0','#D9E6F5','#D8D6EB','#F5B69E','#d97b67']:['#E9E8F8'], borderWidth:0, hoverOffset:6 }] }, options:{ responsive:true, maintainAspectRatio:false, cutout:'68%', plugins:{ legend:{ position:'bottom', labels:{ boxWidth:10, boxHeight:10, usePointStyle:true, color:'#5f7083', font:{size:11} } } } } });
+            }
+        }
+        renderCharts();
+
+        const jobContext = {{ job_context | tojson }};
+
+        if (form && input && messages && statusEl && newChatBtn && sendBtn) {
+            let history = [];
+
+            function setStatus(text, isError) {
+                statusEl.textContent = text;
+                statusEl.classList.toggle('chat-status-error', !!isError);
+            }
+
+            function appendMessage(role, text) {
+                const item = document.createElement('div');
+                item.className = 'chat-message ' + (role === 'user' ? 'chat-message-user' : 'chat-message-assistant');
+                const label = document.createElement('div');
+                label.className = 'chat-message-label';
+                label.textContent = role === 'user' ? 'You' : 'JobShield AI';
+                const body = document.createElement('div');
+                body.className = 'chat-message-body';
+                body.textContent = text;
+                item.appendChild(label);
+                item.appendChild(body);
+                messages.appendChild(item);
+                messages.scrollTop = messages.scrollHeight;
+            }
+
+            function resetChat() {
+                history = [];
+                messages.innerHTML = '';
+                input.value = '';
+                setStatus('Started a new chat. Previous session messages were cleared.', false);
+                input.focus();
+            }
+
+            newChatBtn.addEventListener('click', resetChat);
+            input.addEventListener('keydown', function (event) {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    form.requestSubmit();
+                }
+            });
+
+            form.addEventListener('submit', async function (event) {
+                event.preventDefault();
+                const message = input.value.trim();
+                if (!message) return;
+                appendMessage('user', message);
+                input.value = '';
+                sendBtn.disabled = true;
+                setStatus('Thinking...', false);
+                try {
+                    const response = await fetch('/chat', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ message: message, history: history, job_context: jobContext, csrf_token: csrfToken })
+                    });
+                    const data = await response.json();
+                    if (!response.ok) throw new Error(data.error || 'Chat request failed.');
+                    const reply = data.reply || 'No response received.';
+                    appendMessage('assistant', reply);
+                    history.push({ role: 'user', content: message });
+                    history.push({ role: 'assistant', content: reply });
+                    setStatus('Session chat only. History clears on refresh or New Chat.', false);
+                } catch (error) {
+                    appendMessage('assistant', 'Error: ' + error.message);
+                    setStatus(error.message, true);
+                } finally {
+                    sendBtn.disabled = false;
+                    input.focus();
+                }
+            });
+        }
+
+        const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const revealEls = document.querySelectorAll('.reveal');
+        if (reduceMotion) {
+            revealEls.forEach(el => el.classList.add('visible'));
+        } else if ('IntersectionObserver' in window) {
+            const io = new IntersectionObserver((entries) => {
+                entries.forEach(entry => {
+                    if (entry.isIntersecting) {
+                        entry.target.classList.add('visible');
+                        io.unobserve(entry.target);
+                    }
+                });
+            }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+            revealEls.forEach(el => io.observe(el));
+        } else {
+            revealEls.forEach(el => el.classList.add('visible'));
+        }
+
+        const hero = document.querySelector('.hero');
+        const shield = document.querySelector('.shield-visual');
+        if (hero && shield && !reduceMotion && window.matchMedia('(pointer: fine)').matches) {
+            hero.addEventListener('mousemove', (e) => {
+                const r = hero.getBoundingClientRect();
+                const x = (e.clientX - r.left) / r.width - 0.5;
+                const y = (e.clientY - r.top) / r.height - 0.5;
+                shield.style.transform = `translate3d(${x * 14}px, ${y * 10}px, 0)`;
+            });
+            hero.addEventListener('mouseleave', () => { shield.style.transform = ''; });
+        }
+
+        const sections = document.querySelectorAll('section[id], main[id]');
+        const navLinks = document.querySelectorAll('.nav-link[href^="#"]');
+        function setActiveNav() {
+            let current = 'dashboard';
+            sections.forEach(sec => {
+                const top = sec.offsetTop - 140;
+                if (window.scrollY >= top) current = sec.getAttribute('id');
+            });
+            navLinks.forEach(link => {
+                link.classList.toggle('active', link.getAttribute('href') === '#' + current);
+            });
+        }
+        window.addEventListener('scroll', setActiveNav, { passive: true });
+        setActiveNav();
+
+        // Logout confirmation modal
+        const logoutForm = document.getElementById('logout-form');
+        const logoutTrigger = document.getElementById('logout-trigger');
+        const logoutModal = document.getElementById('logout-modal');
+        const logoutCancel = document.getElementById('logout-cancel');
+        const logoutConfirm = document.getElementById('logout-confirm');
+        const logoutBackdrop = document.getElementById('logout-modal-backdrop');
+        function openLogoutModal() {
+            if (!logoutModal) return;
+            logoutModal.classList.add('is-open');
+            logoutModal.setAttribute('aria-hidden', 'false');
+            logoutCancel && logoutCancel.focus();
+        }
+        function closeLogoutModal() {
+            if (!logoutModal) return;
+            logoutModal.classList.remove('is-open');
+            logoutModal.setAttribute('aria-hidden', 'true');
+            logoutTrigger && logoutTrigger.focus();
+        }
+        if (logoutTrigger && logoutForm && logoutModal) {
+            logoutTrigger.addEventListener('click', openLogoutModal);
+            logoutCancel && logoutCancel.addEventListener('click', closeLogoutModal);
+            logoutBackdrop && logoutBackdrop.addEventListener('click', closeLogoutModal);
+            logoutConfirm && logoutConfirm.addEventListener('click', () => {
+                logoutConfirm.disabled = true;
+                logoutForm.submit();
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && logoutModal.classList.contains('is-open')) closeLogoutModal();
+            });
+        }
+    })();
+</script>
 </body>
 </html>

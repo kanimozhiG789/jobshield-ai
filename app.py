@@ -1138,31 +1138,24 @@ def _handle_manual_job_post():
             manual_text=job_text,
         )
 
-    details = {
-        "job_url": "(manual description)",
-        "final_url": "",
-        "source_domain": "",
-        "job_title": None,
-        "company_name": None,
-        "job_location": None,
-        "salary": None,
-        "experience": None,
-        "skills": [],
-        "application_info": None,
-        "job_description": job_text,
-        "analysis_text": job_text,
-        "fetched_at": None,
-        "truncated": False,
-    }
+    from job_url_analyzer import extract_job_details_from_text
+    details = extract_job_details_from_text(job_text)
+    details["job_url"] = "(manual description)"
+    details["final_url"] = ""
+    details["source_domain"] = ""
+    details.setdefault("job_description", job_text)
+    details.setdefault("analysis_text", job_text)
+    details["fetched_at"] = None
+    details["truncated"] = False
 
-    data = run_ml_analysis(job_text)
+    data = run_ml_analysis(details.get("analysis_text") or job_text)
     warnings = data.get("warnings") or []
     category = _job_url_risk_category(data.get("score"))
     positives = _manual_positive_indicators(job_text, warnings)
 
     try:
         explanation = explain_url_analysis(
-            job_text, data.get("result"), data.get("score"), warnings, details
+            details.get("analysis_text") or job_text, data.get("result"), data.get("score"), warnings, details
         )
     except OllamaError as exc:
         explanation = str(exc)
@@ -1176,8 +1169,7 @@ def _handle_manual_job_post():
         "(manual description)", details, data, category, warnings, positives, explanation, source="manual_fallback"
     )
     manual_notice = (
-        "Manual text was supplied by you and was not independently verified from the original website. "
-        "Missing fields are shown as not available because no website data was extracted."
+        "Information provided manually by the user ? original website not independently verified."
     )
     result_view = _job_url_result_view(
         details, data, category, warnings, positives, explanation, record,
@@ -1210,8 +1202,7 @@ def job_url_analysis_record(record_id):
     manual_notice = None
     if source == "manual_fallback":
         manual_notice = (
-            "Manual text was supplied by you and was not independently verified from the original website. "
-            "Missing fields are shown as not available because no website data was extracted."
+            "Information provided manually by the user ? original website not independently verified."
         )
     result_view = {
         "record_id": record.id,

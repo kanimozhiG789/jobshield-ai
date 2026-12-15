@@ -311,7 +311,7 @@
             <div class="card-heading">
                 <div>
                     <h2>&#128203; Extracted Job Information</h2>
-                    <p>Only details found on the public page are shown. Missing values display as "{{ not_available }}".</p>
+                    <p>Only details clearly present in the analyzed job content are shown. Missing values display as "{{ not_available }}".</p>
                 </div>
             </div>
 
@@ -373,6 +373,12 @@
 
             <div class="evidence-box">
                 <h4>Evidence &amp; source</h4>
+                {% if result.source == 'manual_fallback' %}
+                <div class="evidence-row"><strong>Source:</strong> Information provided manually by the user ? original website not independently verified.</div>
+                <div class="evidence-row"><strong>Original URL:</strong> {{ not_available }}</div>
+                <div class="evidence-row"><strong>Resolved page URL:</strong> {{ not_available }}</div>
+                <div class="evidence-row" style="margin-bottom:0;color:var(--muted);">Manual text was analyzed as provided. Missing fields are shown as {{ not_available }} only when the information was not clearly present.</div>
+                {% else %}
                 <div class="evidence-row"><strong>Original URL:</strong>
                     {% if result.job_url and (result.job_url.startswith('http://') or result.job_url.startswith('https://')) %}
                         <a href="{{ result.job_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ result.job_url }}</a>
@@ -389,6 +395,7 @@
                 {% if result.fetched_at %}<div class="evidence-row"><strong>Fetched / saved:</strong> {{ result.fetched_at }}</div>{% endif %}
                 {% if result.truncated %}<div class="evidence-row"><strong>Note:</strong> The page was large, so only the first part was read.</div>{% endif %}
                 <div class="evidence-row" style="margin-bottom:0;color:var(--muted);">Extracted text comes from a public page and is not independently verified.</div>
+                {% endif %}
             </div>
         </section>
         {% endif %}

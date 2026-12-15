@@ -163,7 +163,7 @@ class CompanyVerificationRouteTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Company location not available", response.data)
+        self.assertIn(b"Address not available", response.data)
         self.assertNotIn(b"View on Google Maps", response.data)
         self.assertNotIn(b"Google Maps location preview", response.data)
 

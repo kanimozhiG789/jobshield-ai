@@ -8,14 +8,17 @@ from models import User, CompanyRole, ResumeMatchRecord
 class ResumeAnalyzerRoleWorkflowTests(unittest.TestCase):
     def setUp(self):
         app.config["TESTING"] = True
-        app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
         app.config["WTF_CSRF_ENABLED"] = False
         app.config["SECRET_KEY"] = "test-secret"
-        self.client = app.test_client()
+        # Isolated in-memory DB; dispose existing engine so real DB file is never touched.
+        self._orig_db_uri = app.config.get("SQLALCHEMY_DATABASE_URI")
         self.ctx = app.app_context()
         self.ctx.push()
-        db.drop_all()
+        db.session.remove()
+        db.engine.dispose()
+        app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
         db.create_all()
+        self.client = app.test_client()
         self.user = User(username="tester", email="tester@example.com")
         self.user.set_password("password123")
         db.session.add(self.user)
@@ -27,6 +30,8 @@ class ResumeAnalyzerRoleWorkflowTests(unittest.TestCase):
     def tearDown(self):
         db.session.remove()
         db.drop_all()
+        db.engine.dispose()
+        app.config["SQLALCHEMY_DATABASE_URI"] = self._orig_db_uri
         self.ctx.pop()
 
     def _csrf(self):

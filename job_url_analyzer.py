@@ -667,6 +667,163 @@ def extract_job_details(html, base_url):
     }
 
 
+def _extract_manual_label(text, labels):
+    # Label-based extraction for manually pasted text (evidence-based only).
+    # Prefer same-line "Label: value"; only use next line when it's clearly a value.
+    lines = str(text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    label_set = {l.lower() for l in labels}
+    for i, line in enumerate(lines):
+        raw = line.strip()
+        m = re.match(r"^([A-Za-z][A-Za-z /()]{1,40})\s*[:\-]\s*(.*)$", raw)
+        if not m:
+            continue
+        label = m.group(1).strip().lower()
+        if label not in label_set:
+            continue
+        value = _clean(m.group(2)).strip(" -:\t")
+        if value:
+            if 1 <= len(value) <= 220:
+                return value
+            continue
+        # value on next non-empty line
+        for j in range(i + 1, min(i + 3, len(lines))):
+            nxt = _clean(lines[j]).strip(" -:\t")
+            if not nxt:
+                continue
+            if re.match(r"^[A-Za-z][A-Za-z /()]{1,40}\s*[:\-]", lines[j].strip()):
+                break
+            if len(nxt) <= 220:
+                return nxt
+            break
+    # conservative inline fallback (single line)
+    for label in labels:
+        m = re.search(rf"(?im)^\s*{re.escape(label)}\s*[:\-]\s*([^\n\r]{{1,160}})\s*$", text or "")
+        if m:
+            value = _clean(m.group(1)).strip(" -:\t")
+            if value:
+                return value
+    return None
+
+
+def extract_job_details_from_text(text):
+    """Extract job fields from manually pasted text.
+
+    Evidence-based only: returns None for fields not clearly present.
+    Never invents missing details.
+    """
+    raw = str(text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not raw:
+        return {
+            "job_url": "(manual description)",
+            "final_url": "",
+            "source_domain": "",
+            "job_title": None,
+            "company_name": None,
+            "job_location": None,
+            "salary": None,
+            "experience": None,
+            "skills": [],
+            "application_info": None,
+            "job_description": "",
+            "analysis_text": "",
+        }
+
+    cleaned_lines = [ln.strip() for ln in raw.split("\n") if ln.strip()]
+
+    job_title = _extract_manual_label(raw, ["job title", "position", "role", "title"])
+    company_name = _extract_manual_label(raw, ["company", "company name", "employer", "organization", "organisation"])
+    job_location = _extract_manual_label(raw, ["location", "job location", "work location", "city", "place", "office"])
+    salary = _extract_manual_label(raw, ["salary", "pay", "compensation", "ctc", "stipend", "remuneration", "package"])
+    experience = _extract_manual_label(raw, ["experience", "experience required", "years of experience", "experience level"])
+    application_info = _extract_manual_label(raw, ["how to apply", "application details", "apply", "application", "apply at", "apply link", "apply url", "contact email", "contact", "email"])
+
+    if not job_title and cleaned_lines:
+        first = _clean(cleaned_lines[0]).lstrip("-#* ").strip()
+        if 2 <= len(first) <= 100 and len(first.split()) <= 12 and not first.lower().startswith(("we are", "job description", "about")):
+            if ":" not in first.lower() or first.lower().split(":", 1)[0] not in {"company", "location", "salary", "experience"}:
+                job_title = first
+    if not company_name:
+        m = re.search(r"\b(?:at|with|for)\s+([A-Z][A-Za-z0-9&.,'()\- ]{2,80}?)(?:\s+in\s+|\s+located\s+in\s+|[\n\r]|$)", raw)
+        if m:
+            cand = _clean(m.group(1)).strip(" -,.")
+            if cand and cand.lower() not in {"a", "an", "the"} and len(cand.split()) <= 8:
+                company_name = cand
+
+    if not job_location:
+        m = re.search(r"\b(Remote(?:\s*[-/]\s*[A-Za-z ]+)?|Hybrid(?:\s*[-/]\s*[A-Za-z ]+)?|On[- ]site(?:\s*[-/]\s*[A-Za-z ]+)?|[A-Z][A-Za-z.\-]+(?:\s+[A-Z][A-Za-z.\-]+){0,3},\s*[A-Z][A-Za-z.\-]+(?:\s+[A-Z][A-Za-z.\-]+){0,3})\b", raw)
+        if m:
+            job_location = _normalize_location(m.group(1))
+    job_location = _normalize_location(job_location)
+
+    source_text = raw
+    requirements = extract_requirements_from_jd(source_text) if source_text else {}
+    labeled_skills_raw = _find_labeled_block(cleaned_lines, ["skills", "required skills", "skill requirements", "key skills", "technical skills"])
+    labeled_skills = []
+    for item in labeled_skills_raw:
+        labeled_skills.extend(_split_list(item))
+    skills_label_value = _extract_manual_label(raw, ["skills", "required skills", "skill requirements", "key skills", "technical skills"])
+    if skills_label_value:
+        labeled_skills.extend(_split_list(skills_label_value))
+    skills = _dedupe(
+        list(requirements.get("technical_skills", []))
+        + list(requirements.get("soft_skills", []))
+        + labeled_skills
+    )
+
+    if not experience:
+        experience_matches = extract_experience(source_text) if source_text else []
+        if experience_matches:
+            experience = "; ".join(experience_matches[:3])
+
+    if not salary:
+        m = re.search(r"((?:Rs\.?|INR|USD|EUR|GBP|\$|₹|€|£)\s*\d[\d,]*(?:\.\d+)?(?:\s*(?:-|to|–)\s*(?:Rs\.?|INR|USD|EUR|GBP|\$|₹|€|£)?\s*\d[\d,]*(?:\.\d+)?)?(?:\s*(?:per|/)\s*(?:year|yr|month|mo|hour|hr|annum|pa))?(?:\s*(?:LPA|CTC))?)", raw, re.I)
+        if m:
+            salary = _clean(m.group(1))
+
+    if not application_info:
+        m = re.search(r"(https?://[^\s)]+)", raw, re.I)
+        if m:
+            application_info = m.group(1).rstrip('.,;')
+        else:
+            m = re.search(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", raw, re.I)
+            if m:
+                application_info = m.group(0)
+
+    description = raw
+    analysis_parts = []
+    if job_title:
+        analysis_parts.append(f"Job title: {job_title}")
+    if company_name:
+        analysis_parts.append(f"Company: {company_name}")
+    if job_location:
+        analysis_parts.append(f"Location: {job_location}")
+    if salary:
+        analysis_parts.append(f"Salary: {salary}")
+    if experience:
+        analysis_parts.append(f"Experience: {experience}")
+    if skills:
+        analysis_parts.append("Skills: " + ", ".join(skills[:MAX_SKILLS]))
+    if application_info:
+        analysis_parts.append(f"Application: {application_info}")
+    analysis_parts.append(description)
+    analysis_text = "\n\n".join([p for p in analysis_parts if p]).strip()
+
+    return {
+        "job_url": "(manual description)",
+        "final_url": "",
+        "source_domain": "",
+        "job_title": job_title or None,
+        "company_name": company_name or None,
+        "job_location": _normalize_location(job_location) or None,
+        "salary": salary or None,
+        "experience": experience or None,
+        "skills": skills[:MAX_SKILLS],
+        "application_info": application_info or None,
+        "job_description": description or None,
+        "analysis_text": analysis_text or raw,
+    }
+
+
 def fetch_and_extract_job(url):
     """Fetch a public job URL safely and extract its job details.
 

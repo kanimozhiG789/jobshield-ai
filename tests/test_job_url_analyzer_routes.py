@@ -335,15 +335,16 @@ class JobUrlAnalyzerRouteTests(unittest.TestCase):
             )
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Manual text was supplied by you", response.data)
+        self.assertIn(b"Information provided manually by the user", response.data)
+        self.assertIn(b"original website not independently verified", response.data)
         self.assertIn(b"Not available", response.data)
         self.assertIn(b"Possible upfront payment request detected", response.data)
         with app_module.app.app_context():
             record = JobUrlAnalysis.query.filter_by(user_id=self.user_one_id).one()
             self.assertEqual(record.source, "manual_fallback")
             self.assertEqual(record.job_url, "(manual description)")
-            self.assertIsNone(record.company_name)
-            self.assertIsNone(record.job_title)
+            self.assertEqual(record.company_name, "QuickCash Ltd")
+            self.assertEqual(record.job_title, "Work From Home Data Entry")
             self.assertTrue(record.description_text)
             self.assertTrue(record.warnings())
 

@@ -431,7 +431,18 @@ def _extract_office_type(text, address=None):
     return "Office"
 
 
-def _classify_source_type(url, title=None):
+def _is_pdf_source(url=None, content_type=None):
+    ct = str(content_type or "").lower()
+    if "application/pdf" in ct:
+        return True
+    try:
+        path = (urlsplit(str(url or "")).path or "").lower()
+    except Exception:
+        path = str(url or "").lower()
+    return path.endswith(".pdf")
+
+
+def _classify_source_type(url, title=None, content_type=None):
     try:
         parts = urlsplit(normalize_url(url))
     except Exception:
@@ -439,18 +450,21 @@ def _classify_source_type(url, title=None):
     host = (parts.hostname or "").lower()
     path = (parts.path or "/").lower()
     hay = f"{host} {path} {(title or '').lower()}"
+    is_pdf = _is_pdf_source(url=url, content_type=content_type)
     if "annual" in hay and ("report" in hay or "return" in hay or "10-k" in hay or "20-f" in hay):
-        return "annual_report"
+        return "official_pdf_document" if is_pdf else "annual_report"
     if any(x in hay for x in ("/investor", "investor-relations", "investors." , "ir.")):
-        return "investor_relations"
+        return "official_pdf_document" if is_pdf else "investor_relations"
     if any(x in hay for x in ("sec.gov", "/filing", "companies house", "registrar", "mca.gov", "regulatory", "exchange")):
         return "regulatory_filing"
     if "/contact" in hay:
-        return "contact_page"
+        return "official_pdf_document" if is_pdf else "contact_page"
     if "/about" in hay:
-        return "about_page"
+        return "official_pdf_document" if is_pdf else "about_page"
     if host.endswith(('.gov', '.gov.uk', '.gov.in')):
         return "regulatory_filing"
+    if is_pdf:
+        return "official_pdf_document"
     return "public_web_source"
 
 
@@ -998,7 +1012,7 @@ def _company_identity_confidence(company_name, url, info, title=None):
     return False, "low", matched_names, conflicts
 
 
-def _is_trusted_external_address_source(url):
+def _is_trusted_external_address_source(url, title=None):
     try:
         safe = validate_public_url(normalize_url(url))
     except Exception:
@@ -1006,7 +1020,7 @@ def _is_trusted_external_address_source(url):
     parts = urlsplit(safe)
     host = (parts.hostname or "").lower()
     path = (parts.path or "/").lower()
-    hay = f"{host} {path}"
+    hay = f"{host} {path} {(title or '').lower()}"
     # Trusted public document/source patterns (not anti-bot bypass; normal fetch only).
     if host.endswith(('.gov', '.gov.uk', '.gov.in')):
         return True
@@ -1015,10 +1029,15 @@ def _is_trusted_external_address_source(url):
         return True
     markers = (
         "annual-report", "annual_report", "annualreport", "annual-return", "annual_return",
-        "investor", "financial", "regulatory", "filing", "governance", "contact", "annual-report", "annual report",
-        "form-10-k", "10-k", "20-f",
+        "investor", "financial", "regulatory", "filing", "governance", "contact",
+        "form-10-k", "10-k", "20-f", "about", "faq",
     )
-    return any(m in hay for m in markers)
+    if any(m in hay for m in markers):
+        return True
+    # Allow source types that are document-like/official-report references when the URL itself is safe;
+    # actual use still requires real fetch + company-identity match + labeled address evidence.
+    st = _classify_source_type(safe, title=title)
+    return st in {"annual_report", "investor_relations", "regulatory_filing", "contact_page", "about_page", "official_pdf_document"}
 
 
 def _discover_address_evidence(company_name, base_url, fetch_func, timeout=None, existing_page_data=None, independent_evidence=None, max_pages=4):
@@ -1068,7 +1087,7 @@ def _discover_address_evidence(company_name, base_url, fetch_func, timeout=None,
                 aa.setdefault("matched_company_names", matched_names[:3])
             enriched["addresses"].append(aa)
         _merge_contact_details(found_details, enriched)
-        _add_source(found_sources, source_urls, _classify_source_url(page_url), page_url, accessible=True, note="Trusted public page used for address evidence.")
+        _add_source(found_sources, source_urls, _classify_source_url(page_url, content_type=page.get('content_type'), official_url=base_url), page_url, accessible=True, note="Trusted public page used for address evidence.", origin=('official_domain' if _is_official_domain_url(page_url, base_url) else 'website'))
     return found_details, found_sources
 
 
@@ -1089,7 +1108,7 @@ def _external_address_candidates_from_grounding(independent_evidence):
         safe = _is_safe_source_url(uri)
         if not safe or safe in seen:
             continue
-        if not _is_trusted_external_address_source(safe):
+        if not _is_trusted_external_address_source(safe, title=title):
             continue
         seen.add(safe)
         out.append({"url": safe, "title": title or "", "origin": "google_grounding_chunk"})
@@ -1105,12 +1124,20 @@ def _external_address_candidates_from_grounding(independent_evidence):
             safe = validate_public_url(normalize_url(uri))
         except Exception:
             continue
-        if safe in seen or not _is_trusted_external_address_source(safe):
+        if safe in seen:
             continue
         # Accept real grounding chunks or explicit provider source URLs; never use AI summary/snippet as evidence.
-        if origin == "google_search_grounding_chunk" or (origin is None and m.get("evidence_category") == "third_party_reference" and independent_evidence.get("provider") == "generic_json"):
+        provider = independent_evidence.get("provider")
+        is_provider_source = (
+            origin == "google_search_grounding_chunk"
+            or (origin == "tavily_search_result" and m.get("evidence_category") == "third_party_reference" and provider == "tavily")
+            or (origin in (None, "provider_source_url") and m.get("evidence_category") == "third_party_reference" and provider in ("generic_json", "tavily"))
+        )
+        if is_provider_source and _is_trusted_external_address_source(safe, title=m.get("title")):
             seen.add(safe)
-            out.append({"url": safe, "title": m.get("title") or "", "origin": origin or "provider_source_url"})
+            out.append({"url": safe, "title": m.get("title") or "", "origin": origin or "provider_source_url", "trusted": True})
+    # Prefer trusted sources first; keep others as lower-priority validated references.
+    out.sort(key=lambda x: (0 if x.get("trusted") else 1))
     return out
 
 
@@ -1136,8 +1163,7 @@ def _discover_external_address_evidence(company_name, submitted_url, fetch_func,
             safe_fetch_url = validate_public_url(normalize_url(url))
         except Exception:
             continue
-        if not _is_trusted_external_address_source(safe_fetch_url):
-            continue
+        trusted = bool(cand.get("trusted")) or _is_trusted_external_address_source(safe_fetch_url)
         page, err = _safe_fetch(fetch_func, safe_fetch_url, timeout=timeout)
         checked += 1
         if err is not None or not isinstance(page, dict):
@@ -1150,19 +1176,21 @@ def _discover_external_address_evidence(company_name, submitted_url, fetch_func,
         if not safe_page_url:
             continue
         # External-only for this path (same-domain is handled by existing fallback).
+        same_domain = False
         try:
-            if submitted_domain and registrable_domain(safe_page_url) == submitted_domain:
-                continue
+            same_domain = bool(submitted_domain and registrable_domain(safe_page_url) == submitted_domain)
         except Exception:
-            pass
-        if not _is_trusted_external_address_source(safe_page_url):
+            same_domain = False
+        if same_domain:
             continue
         # Enforce URL safety again at fetch boundary (defense in depth / SSRF).
         try:
             safe_page_url = validate_public_url(safe_page_url)
         except Exception:
             continue
-        matched, confidence, matched_names, conflicts = _company_identity_confidence(company_name, safe_page_url, info, title=cand.get("title") or info.get("title"))
+        matched, confidence, matched_names, conflicts = _company_identity_confidence(company_name, safe_page_url, info, title=info.get("title") or cand.get("title"))
+        if not matched or confidence not in ("medium", "high") or conflicts:
+            continue
         page_addresses = (info.get("contact_details") or {}).get("addresses") or []
         accepted = []
         for item in page_addresses:
@@ -1173,17 +1201,17 @@ def _discover_external_address_evidence(company_name, submitted_url, fetch_func,
                 continue
             office_type = item.get("office_type") or _extract_office_type(item.get("evidence_text") or "", value)
             evidence_text = str(item.get("evidence_text") or "").strip()
-            # Require company identity match and either labeled office type or explicit evidence text.
-            if not matched:
+            labeled = office_type in ("Registered Office", "Corporate Office", "Corporate Headquarters", "Head Office", "Principal Office")
+            # Address evidence must come from an actual fetched page with a clear office label/context.
+            if not (labeled or (trusted and evidence_text)):
                 continue
-            if confidence not in ("medium", "high"):
-                continue
-            if not (office_type in ("Registered Office", "Corporate Office", "Corporate Headquarters", "Head Office", "Principal Office") or evidence_text):
+            # Untrusted/low-signal sources require explicit office labeling.
+            if not trusted and not labeled:
                 continue
             accepted.append({
                 "value": " ".join(str(value).strip().split()),
                 "sources": [safe_page_url],
-                "origin": f"trusted_external_{_classify_source_type(safe_page_url, title=info.get('title'))}",
+                "origin": f"trusted_external_{_classify_source_type(safe_page_url, title=info.get('title'))}" if trusted else f"external_{_classify_source_type(safe_page_url, title=info.get('title'))}",
                 "office_type": office_type,
                 "evidence_text": (evidence_text[:300] if evidence_text else (info.get("title") or "")[:300]),
                 "verification": "unverified",
@@ -1196,18 +1224,39 @@ def _discover_external_address_evidence(company_name, submitted_url, fetch_func,
         if not accepted:
             continue
         _merge_contact_details(found_details, {"addresses": accepted, "emails": [], "phones": []})
-        _add_source(found_sources, source_urls, f"Trusted external source ({_classify_source_type(safe_page_url, title=info.get('title'))})", safe_page_url, accessible=True, note="Trusted external public source used for address evidence; unverified.")
+        _add_source(found_sources, source_urls, f"{'Trusted external' if trusted else 'External'} source ({_classify_source_type(safe_page_url, title=info.get('title'), content_type=page.get('content_type'))})", safe_page_url, accessible=True, note="Fetched external public source used for address evidence; unverified and not proof of legitimacy.", origin=('official_domain' if _is_official_domain_url(safe_page_url, submitted_url) else 'external_public_source'))
     return found_details, found_sources
 
 
-def _classify_source_url(url, fallback=False):
-    """Classify a URL into a human-facing source label. Never labels investor URLs as careers."""
+def _is_official_domain_url(url, official_url=None):
+    if not url or not official_url:
+        return False
+    try:
+        return registrable_domain(url) == registrable_domain(official_url)
+    except Exception:
+        return False
+
+
+def _is_official_domain_or_subdomain(url, official_url=None):
+    if not _is_official_domain_url(url, official_url):
+        return False
+    try:
+        host = (urlsplit(normalize_url(url)).hostname or "").lower()
+        official_host = (urlsplit(normalize_url(official_url)).hostname or "").lower()
+    except Exception:
+        return True
+    return host == official_host or host.endswith('.' + official_host) or registrable_domain(host) == registrable_domain(official_host)
+
+
+def _classify_source_url(url, fallback=False, content_type=None, official_url=None):
     try:
         parts = urlsplit(normalize_url(url))
     except Exception:
         return "Same-domain fallback page" if fallback else "Official website page"
     host = (parts.hostname or "").lower()
     path = (parts.path or "/").lower()
+    is_pdf = _is_pdf_source(url=url, content_type=content_type)
+    official = _is_official_domain_url(url, official_url) if official_url else False
 
     is_careers = (
         host.startswith(("careers.", "jobs."))
@@ -1220,8 +1269,20 @@ def _classify_source_url(url, fallback=False):
     is_faq = "/faq" in path
     is_about = "/about" in path
 
+    if is_pdf:
+        if is_investor:
+            base = "Official investor PDF document" if official else "Investor PDF document"
+        elif is_careers:
+            base = "Official careers PDF document" if official else "Careers PDF document"
+        elif is_contact:
+            base = "Official contact PDF document" if official else "Contact PDF document"
+        elif is_about:
+            base = "Official about PDF document" if official else "About PDF document"
+        else:
+            base = "Official PDF document" if official else "PDF document"
+        return base if not fallback else f"{base} (fallback)"
+
     if is_investor and is_careers:
-        # Prefer investor classification when both appear; never mislabel investor URLs as careers.
         base = "Investor relations page"
     elif is_investor:
         base = "Investor relations page"
@@ -1238,17 +1299,37 @@ def _classify_source_url(url, fallback=False):
     else:
         base = "Official website page"
 
+    if official:
+        if base == "Official website page":
+            base = "Official company page"
+        elif base == "Company homepage":
+            base = "Official company homepage"
+        elif base == "FAQ page":
+            base = "Official FAQ page"
+        else:
+            base = f"Official {base.lower()}" if not base.lower().startswith("official ") else base
+            # normalize case for common labels
+            label_map = {
+                "official contact page": "Official contact page",
+                "official about page": "Official about page",
+                "official investor relations page": "Official investor relations page",
+                "official careers page": "Official careers page",
+                "official company homepage": "Official company homepage",
+                "official company page": "Official company page",
+                "official faq page": "Official FAQ page",
+            }
+            base = label_map.get(base.lower(), base)
+
     if not fallback:
         return base
 
-    # Fallback-specific labels preserve existing careers wording where appropriate.
-    if base == "Careers page":
+    if base.lower().endswith("careers page"):
         return "Careers-domain fallback"
-    if base == "Investor relations page":
+    if "investor relations" in base.lower() or "faq" in base.lower():
         return "Investor relations fallback page"
-    if base == "Company homepage":
+    if "homepage" in base.lower():
         return "Homepage fallback page"
-    if base == "Official website page":
+    if base.lower().endswith("company page") or base.lower().endswith("website page"):
         return "Same-domain fallback page"
     return f"{base} fallback"
 
@@ -1316,28 +1397,157 @@ def _is_generic_branding_phrase(name, company_name=None):
     return False
 
 
+def _is_navigation_or_marketing_noise(name, company_name=None):
+    norm = _normalize_name(name)
+    if not norm:
+        return True
+    tokens = norm.split()
+    company_tokens = set(_normalize_name(company_name).split()) if company_name else set()
+    leftover = [t for t in tokens if t not in company_tokens]
+    # Pure marketing/nav/article-like phrases are not company identity names.
+    nav_marketing = {
+        "products", "product", "platform", "platforms", "solutions", "solution", "services", "service",
+        "pricing", "plans", "features", "feature", "customers", "customer", "resources", "resource",
+        "learn", "support", "help", "docs", "documentation", "blog", "news", "press", "media",
+        "events", "webinar", "webinars", "insights", "stories", "story", "article", "articles",
+        "overview", "demo", "request", "trial", "free", "login", "sign", "signin", "signup",
+        "home", "homepage", "welcome", "menu", "navigation", "search", "shop", "store",
+        "careers", "career", "jobs", "job", "about", "contact", "privacy", "terms", "cookie",
+        "life", "at", "join", "us", "team", "teams", "global", "official", "site", "website",
+        "ai", "cloud", "apps", "app", "software", "digital", "transformation", "innovation",
+    }
+    if leftover and all(t in nav_marketing for t in leftover):
+        return True
+    # Long headline-like strings with many non-company words are likely marketing/article titles.
+    if len(tokens) >= 7 and len(leftover) >= 5 and not any(x in norm for x in ("inc", "ltd", "llc", "corp", "corporation", "limited", "plc", "company")):
+        return True
+    return False
+
+
+def _clean_identity_candidate(name, company_name=None):
+    if not isinstance(name, str):
+        return None
+    text = " ".join(name.strip().split())
+    if not text:
+        return None
+    # Remove common site suffix separators but keep the named entity part.
+    # Split on strong separators used in titles/nav crumbs.
+    parts = [p.strip() for p in re.split(r"\s[\|\-??:??]\s|\s{2,}", text) if p and p.strip()]
+    if not parts:
+        parts = [text]
+    # Prefer parts that mention the submitted company; otherwise keep short entity-like parts.
+    company_tokens = set(company_core_tokens(company_name)) if company_name else set()
+    candidates = []
+    for part in parts:
+        norm = _normalize_name(part)
+        if not norm:
+            continue
+        if _is_generic_branding_phrase(part, company_name=company_name) and not (company_tokens and company_tokens.intersection(set(company_core_tokens(part)))):
+            continue
+        if _is_navigation_or_marketing_noise(part, company_name=company_name) and not (company_tokens and company_tokens.intersection(set(company_core_tokens(part)))):
+            continue
+        candidates.append(part.strip())
+    if not candidates:
+        # Fall back to original only when it looks entity-like.
+        candidates = [text]
+    # Return unique candidates in order
+    out = []
+    seen = set()
+    for c in candidates:
+        k = _normalize_name(c)
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        out.append(c)
+    return out
+
+
+def _is_navigation_or_marketing_noise(name, company_name=None):
+    norm = _normalize_name(name)
+    if not norm:
+        return True
+    tokens = norm.split()
+    company_tokens = set(company_core_tokens(company_name)) if company_name else set()
+    leftover = [t for t in tokens if t not in company_tokens]
+    nav_marketing = {
+        "products","product","platform","platforms","solutions","solution","services","service","pricing","plans","features","feature",
+        "customers","customer","resources","resource","learn","support","help","docs","documentation","blog","news","press","media",
+        "events","webinar","webinars","insights","stories","story","article","articles","overview","demo","request","trial","free",
+        "login","sign","signin","signup","home","homepage","welcome","menu","navigation","search","shop","store","careers","career",
+        "jobs","job","about","contact","privacy","terms","cookie","life","at","join","us","team","teams","global","official","site",
+        "website","ai","cloud","apps","app","software","digital","transformation","innovation","enterprise","business","businesses",
+        "suite","manage","powered","for","the","and","crm","books","mail","desk","analytics","creator","people","payroll","hr","it",
+        "service","management","finance","plus","one","platform"
+    }
+    if leftover and all(t in nav_marketing for t in leftover):
+        return True
+    # Product-name pattern like "Zoho CRM" / "Wipro Holmes" (company token + product-ish token) should not be treated as conflicting identity.
+    if company_tokens and len(tokens) <= 5 and any(t in company_tokens for t in tokens) and leftover:
+        if not any(x in norm for x in ("inc", "ltd", "llc", "corp", "corporation", "limited", "plc", "company", "group", "foundation", "bank", "university", "technologies", "systems")):
+            return True
+    # Long headline-like marketing/article strings.
+    if len(tokens) >= 7 and len(leftover) >= 5 and not any(x in norm for x in ("inc","ltd","llc","corp","corporation","limited","plc","company","group")):
+        return True
+    return False
+
+
+def _clean_identity_candidate(name, company_name=None):
+    if not isinstance(name, str):
+        return []
+    text = " ".join(name.strip().split())
+    if not text:
+        return []
+    parts = [p.strip() for p in re.split(r"\s[\|\-\u2013\u2014:\u00b7\u00bb]\s|\s{2,}", text) if p and p.strip()]
+    if not parts:
+        parts = [text]
+    company_tokens = set(company_core_tokens(company_name)) if company_name else set()
+    candidates = []
+    for part in parts:
+        norm = _normalize_name(part)
+        if not norm:
+            continue
+        if _is_generic_branding_phrase(part, company_name=company_name) and not (company_tokens and company_tokens.intersection(set(company_core_tokens(part)))):
+            continue
+        if _is_navigation_or_marketing_noise(part, company_name=company_name) and not (company_tokens and company_tokens.intersection(set(company_core_tokens(part)))):
+            continue
+        candidates.append(part.strip())
+    if not candidates:
+        candidates = [text]
+    out = []
+    seen = set()
+    for c in candidates:
+        k = _normalize_name(c)
+        if not k or k in seen:
+            continue
+        seen.add(k)
+        out.append(c)
+    return out
+
+
 def _extract_identity_names(info, company_name=None):
     names = []
     title = (info or {}).get("title")
     generic_titles = {"home", "homepage", "welcome", "index", "default", "untitled"}
     if title:
-        parts = [
-            part.strip()
-            for part in __import__("re").split(r"[|:?\-??]", title)
-            if part.strip()
-        ]
-        # Ignore the entire title when it contains a generic page-title part.
+        parts = [p.strip() for p in re.split(r"\s[\|\-\u2013\u2014:\u00b7\u00bb]\s|\s+[\|:]\s+", str(title)) if p and p.strip()]
+        if not parts:
+            parts = [str(title).strip()]
         if not any(_normalize_name(part) in generic_titles for part in parts):
-            names.append(title)
             names.extend(parts)
+            if len(parts) == 1:
+                names.append(str(title))
     for heading in (info or {}).get("headings") or []:
         if isinstance(heading, str) and heading.strip():
             names.append(heading.strip())
-    desc = (info or {}).get("description")
-    if desc:
-        names.append(desc[:120])
+    # Intentionally do not use meta description as identity evidence (often marketing copy).
     for item in (info or {}).get("jsonld") or []:
         if not isinstance(item, dict):
+            continue
+        item_type = item.get("@type") or item.get("type")
+        types = [item_type] if isinstance(item_type, str) else (item_type if isinstance(item_type, list) else [])
+        type_norm = {str(t).lower() for t in types if isinstance(t, str)}
+        org_like = not type_norm or bool(type_norm.intersection({"organization","corporation","localbusiness","brand","company","ngo","governmentorganization","onlinebusiness"}))
+        if not org_like:
             continue
         for key in ("name", "legalName", "alternateName"):
             value = item.get(key)
@@ -1345,24 +1555,34 @@ def _extract_identity_names(info, company_name=None):
                 names.append(value.strip())
         publisher = item.get("publisher")
         if isinstance(publisher, dict):
-            name = publisher.get("name")
-            if isinstance(name, str) and name.strip():
-                names.append(name.strip())
+            pname = publisher.get("name")
+            ptype = publisher.get("@type") or publisher.get("type")
+            ptypes = [ptype] if isinstance(ptype, str) else (ptype if isinstance(ptype, list) else [])
+            ptype_norm = {str(t).lower() for t in ptypes if isinstance(t, str)}
+            if isinstance(pname, str) and pname.strip() and (not ptype_norm or bool(ptype_norm.intersection({"organization","corporation","brand","company"}))):
+                names.append(pname.strip())
     out = []
     seen = set()
-    for name in names:
-        norm = _normalize_name(name)
-        if not norm or norm in generic_titles or norm in seen:
-            continue
-        if _is_generic_branding_phrase(name, company_name=company_name):
-            # Keep as potential match context only when it includes company token, but never as conflict candidate.
-            if company_name and any(t in norm.split() for t in _normalize_name(company_name).split()):
-                pass
-            else:
+    company_tokens = set(company_core_tokens(company_name)) if company_name else set()
+    for raw in names:
+        for name in (_clean_identity_candidate(raw, company_name=company_name) or []):
+            norm = _normalize_name(name)
+            if not norm or norm in generic_titles or norm in seen:
                 continue
-        seen.add(norm)
-        out.append(name.strip())
+            if _is_generic_branding_phrase(name, company_name=company_name):
+                if company_tokens and company_tokens.intersection(set(company_core_tokens(name))):
+                    pass
+                else:
+                    continue
+            if _is_navigation_or_marketing_noise(name, company_name=company_name):
+                if company_tokens and company_tokens.intersection(set(company_core_tokens(name))):
+                    pass
+                else:
+                    continue
+            seen.add(norm)
+            out.append(name.strip())
     return out
+
 def _identity_match(company_name, website_url, info):
     tokens = company_core_tokens(company_name)
     if not tokens:
@@ -1393,21 +1613,23 @@ def _identity_match(company_name, website_url, info):
             matched.append(name)
         elif domain_hit and not token_hit:
             # Same-domain page with a different but non-generic org-like name can be conflicting.
-            # Require meaningful contradictory identity evidence (org-like name), not slogans/titles.
-            has_org_signal = any(x in norm for x in ("inc", "llc", "ltd", "corp", "corporation", "company", "limited", "plc", "group"))
+            # Require meaningful contradictory identity evidence (org-like name), not slogans/titles/products.
+            if _is_navigation_or_marketing_noise(name, company_name=company_name) or _is_generic_branding_phrase(name, company_name=company_name):
+                continue
+            has_org_signal = any(x in norm for x in ("inc", "llc", "ltd", "corp", "corporation", "company", "limited", "plc", "group", "technologies", "systems", "solutions"))
             looks_like_different_brand = len(name_tokens) >= 2 or has_org_signal
-            if looks_like_different_brand and not _is_generic_branding_phrase(name, company_name=company_name):
+            if looks_like_different_brand:
                 conflicts.append(name)
         elif not token_hit and len(name_tokens) >= 1 and len(norm) >= 4:
-            # Only treat as conflict when it looks like a real organization/entity name, not a slogan/branding.
+            # Only treat as conflict when it looks like a real organization/entity name, not a slogan/branding/product.
+            if _is_navigation_or_marketing_noise(name, company_name=company_name) or _is_generic_branding_phrase(name, company_name=company_name):
+                continue
             has_org_signal = any(x in norm for x in ("inc", "llc", "ltd", "corp", "corporation", "company", "limited", "plc", "group", "bank", "university", "institute", "foundation", "technologies", "solutions", "systems", "software"))
             generic_words = {"careers", "career", "jobs", "job", "life", "about", "contact", "home", "welcome", "team", "blog", "news", "search", "find", "join", "login", "signin", "privacy", "terms", "cookie"}
             non_generic_tokens = [t for t in name_tokens if t not in generic_words]
             looks_like_org_name = has_org_signal or (len(non_generic_tokens) >= 2 and len(norm) >= 6)
-            if looks_like_org_name and not _is_generic_branding_phrase(name, company_name=company_name):
-                # Avoid flagging pure slogan-like single-token leftovers
-                if non_generic_tokens:
-                    conflicts.append(name)
+            if looks_like_org_name and non_generic_tokens:
+                conflicts.append(name)
     # Domain alignment alone is not company identity evidence.
     if matched:
         conflicts = [
@@ -2877,7 +3099,7 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
         result["domain_identity"] = _domain_identity(company_name, submitted_normalized)
     else:
         result["domain_identity"] = _domain_identity(company_name, page_url)
-    _add_source(sources, source_urls, selected_candidate.get("label", "Website"), page_url, accessible=True, note="Accessible page fetched for verification.")
+    _add_source(sources, source_urls, selected_candidate.get("label", "Website") if selected_candidate.get("label") not in ("Submitted website URL","Website") else _classify_source_url(page_url, content_type=page.get("content_type"), official_url=submitted_normalized or page_url), page_url, accessible=True, note="Accessible page fetched for verification.", origin=('official_domain' if _is_official_domain_url(page_url, submitted_normalized or page_url) else 'website'))
 
     matched, matched_names, conflict_names = _identity_match(company_name, page_url, info)
     for name in matched_names:
@@ -2906,7 +3128,7 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
             careers_page_data = cpage
             careers_info = parse_page(cpage)
             careers_link = cpage.get("url") or careers_link
-            _add_source(sources, source_urls, "Careers page", careers_link, accessible=True, note="Accessible careers page found.")
+            _add_source(sources, source_urls, _classify_source_url(careers_link, content_type=cpage.get("content_type"), official_url=submitted_normalized or page_url), careers_link, accessible=True, note="Accessible careers page found.", origin=('official_domain' if _is_official_domain_url(careers_link, submitted_normalized or page_url) else 'website'))
             _merge_contact_details(contact_details, careers_info.get("contact_details"))
             contact_info = _contact_info_from_details(contact_details)
             # if careers page clearly belongs to different company, record conflict
@@ -2918,7 +3140,7 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
             for n in c_conflicts:
                 conflicts.append(f"Careers page identity '{n}' conflicts with submitted company name '{company_name}'.")
         else:
-            _add_source(sources, source_urls, "Careers page", careers_link, accessible=False, note=str(cerr))
+            _add_source(sources, source_urls, _classify_source_url(careers_link, official_url=submitted_normalized or page_url), careers_link, accessible=False, note=str(cerr), origin=('official_domain' if _is_official_domain_url(careers_link, submitted_normalized or page_url) else 'website'))
             _add_check(checks, "Careers page", "error", f"A careers link was found but could not be accessed: {cerr}", source=careers_link)
             cerr_issue = _technical_issue_from_error(cerr)
             technical_checks.append({"label": "Careers page access", "result": cerr_issue.get("kind", "error"), "detail": str(cerr), "source": careers_link, "status_code": cerr_issue.get("status_code")})
@@ -2928,10 +3150,45 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
         careers_page_data = page
         careers_info = info
         careers_link = page_url
-        _add_source(sources, source_urls, "Careers page", page_url, accessible=True, note="Submitted/selected page is a careers/jobs page.")
+        _add_source(sources, source_urls, _classify_source_url(page_url, content_type=page.get("content_type"), official_url=submitted_normalized or page_url), page_url, accessible=True, note="Submitted/selected page is a careers/jobs page.", origin=('official_domain' if _is_official_domain_url(page_url, submitted_normalized or page_url) else 'website'))
 
     has_contact = bool(contact_info["emails"] or contact_info["phones"] or contact_info["addresses"])
     has_careers = bool(careers_link)
+
+    # On 403/blocked primary with fallback evidence, also look for trusted same-domain address/contact pages.
+    if primary_access_limited and not contact_info["addresses"]:
+        addr_details, addr_sources = _discover_address_evidence(
+            company_name,
+            submitted_normalized or page_url,
+            fetch_func,
+            timeout=timeout,
+            existing_page_data=page,
+            independent_evidence=independent_evidence,
+            max_pages=4,
+        )
+        discovered_addresses = [a for a in (addr_details.get("addresses") or []) if isinstance(a, dict) and not _is_placeholder_address(a.get("value"))]
+        if discovered_addresses:
+            _merge_contact_details(contact_details, addr_details)
+            contact_info = _contact_info_from_details(contact_details)
+            for src in addr_sources:
+                _add_source(sources, source_urls, src.get("label", "Trusted public page"), src.get("url"), accessible=src.get("accessible"), note=src.get("note"), origin=src.get("origin", "website"))
+        if not discovered_addresses:
+            ext_details, ext_sources = _discover_external_address_evidence(
+                company_name,
+                submitted_normalized or page_url,
+                fetch_func,
+                timeout=timeout,
+                independent_evidence=independent_evidence,
+                max_pages=3,
+            )
+            ext_addresses = [a for a in (ext_details.get("addresses") or []) if isinstance(a, dict) and not _is_placeholder_address(a.get("value"))]
+            if ext_addresses:
+                _merge_contact_details(contact_details, ext_details)
+                contact_info = _contact_info_from_details(contact_details)
+                for src in ext_sources:
+                    _add_source(sources, source_urls, src.get("label", "Trusted external source"), src.get("url"), accessible=src.get("accessible"), note=src.get("note"), origin=src.get("origin", "external_evidence"))
+
+    has_contact = bool(contact_info["emails"] or contact_info["phones"] or contact_info["addresses"])
 
     # checks
     domain_label = recognized_domain or (urlsplit(submitted_normalized).hostname if submitted_normalized else (urlsplit(page_url).hostname or registrable_domain(page_url)))
@@ -2994,8 +3251,8 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
             if blocked_primary else primary_access_note
         )
         technical_checks.append({"label": "Submitted website access", "result": "access_denied" if access_denied_primary else "blocked_page", "detail": technical_detail, "source": submitted_normalized, "status_code": primary_access_status})
-        fallback_label = (selected_candidate or {}).get("label") or _classify_source_url(page_url, fallback=True)
-        _add_source(sources, source_urls, fallback_label, page_url, accessible=True, note="Fallback same-domain page provided accessible evidence.")
+        fallback_label = _classify_source_url(page_url, fallback=True, content_type=page.get("content_type"), official_url=submitted_normalized or page_url)
+        _add_source(sources, source_urls, fallback_label, page_url, accessible=True, note="Fallback same-domain page provided accessible evidence.", origin=('official_domain' if _is_official_domain_url(page_url, submitted_normalized or page_url) else 'website'))
         result["status_reason"] = (
             f"The submitted website returned {primary_access_description}, but an accessible same-domain fallback page provided limited public evidence. "
             "The company identity is not confirmed, and this is not independent confirmation of the official company website. This access restriction reflects a technical limitation, not that the company is fake."

@@ -218,42 +218,83 @@
                         {% if email_details or phone_details %}<p class="cv-note">Extracted from checked pages; not independently verified.</p>{% endif %}
                     </div>
                 </div>
-                <div class="info-item"><h4>Company address</h4>
+                                <div class="info-item"><h4>Company address</h4>
                     <div class="value">
                         {% if address_details %}
-                            <ul>
-                                {% for item in address_details %}
-                                <li>{{ item.get('value') }}
-                                    <span style="color:var(--muted);font-weight:600;font-size:12px;">— {{ item.get('verification', 'unverified')|capitalize }}; {% if item.get('sources') %}source: {% for source in item.get('sources', []) %}{% if source.startswith('http://') or source.startswith('https://') %}<a href="{{ source }}" target="_blank" rel="noopener noreferrer">{{ source }}</a>{% else %}{{ source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}source not recorded{% endif %}</span>
-                                </li>
-                                {% endfor %}
-                            </ul>
+                            {% set ns = namespace(registered=[], corporate=[], other=[]) %}
+                            {% for item in address_details %}
+                                {% set ot = (item.get('office_type') or '')|lower %}
+                                {% if 'registered' in ot %}
+                                    {% set _ = ns.registered.append(item) %}
+                                {% elif 'corporate' in ot or 'headquarter' in ot or 'head office' in ot or 'principal' in ot %}
+                                    {% set _ = ns.corporate.append(item) %}
+                                {% else %}
+                                    {% set _ = ns.other.append(item) %}
+                                {% endif %}
+                            {% endfor %}
+                            {% for group_name, group_items in [('Registered office address', ns.registered), ('Corporate office address', ns.corporate), ('Other office address', ns.other)] %}
+                                {% if group_items %}
+                                <div style="margin-bottom:10px;">
+                                    <div style="font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px;">{{ group_name }}</div>
+                                    <ul>
+                                        {% for item in group_items %}
+                                        <li style="margin-bottom:8px;">
+                                            {{ item.get('value') }}
+                                            {% set v = (item.get('verification') or 'unverified') %}
+                                            <span style="color:var(--muted);font-weight:600;font-size:12px;">&#8212; {{ 'Verified' if v == 'verified' else ('Unverified/uncertain' if v in ['unverified','uncertain'] else v|capitalize) }}; {% if item.get('sources') %}source: {% for source in item.get('sources', []) %}{% if source.startswith('http://') or source.startswith('https://') %}<a href="{{ source }}" target="_blank" rel="noopener noreferrer">{{ source }}</a>{% else %}{{ source }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}source not recorded{% endif %}</span>
+                                            {% set map_url = item.get('maps_url') or ('https://www.google.com/maps/search/?api=1&query=' ~ (item.get('value') | urlencode) if item.get('value') else '') %}
+                                            {% set mv = (item.get('value') or '')|trim|lower %}
+                                            {% if map_url and map_url.startswith('https://www.google.com/maps/search/?api=1&query=') and mv not in ['n/a','na','unknown','none','null','not available',''] %}
+                                            <div style="margin-top:4px;"><a class="location-link" style="padding:8px 12px;font-size:12px;" href="{{ map_url }}" target="_blank" rel="noopener noreferrer">View on Google Maps</a></div>
+                                            {% endif %}
+                                        </li>
+                                        {% endfor %}
+                                    </ul>
+                                </div>
+                                {% endif %}
+                            {% endfor %}
                         {% elif contact.get('addresses') %}
-                            <ul>{% for address in contact.get('addresses', []) %}<li>{{ address }} <span style="color:var(--muted);font-weight:600;font-size:12px;">&#8212; Unverified; source not recorded</span></li>{% endfor %}</ul>
+                            <ul>{% for address in contact.get('addresses', []) %}{% set av = (address or '')|trim|lower %}{% set map_url = 'https://www.google.com/maps/search/?api=1&query=' ~ (address|urlencode) if address else '' %}<li style="margin-bottom:8px;">{{ address }} <span style="color:var(--muted);font-weight:600;font-size:12px;">&#8212; Unverified/uncertain; source not recorded</span>{% if map_url.startswith('https://www.google.com/maps/search/?api=1&query=') and av not in ['n/a','na','unknown','none','null','not available',''] %}<div style="margin-top:4px;"><a class="location-link" style="padding:8px 12px;font-size:12px;" href="{{ map_url }}" target="_blank" rel="noopener noreferrer">View on Google Maps</a></div>{% endif %}</li>{% endfor %}</ul>
                         {% else %}
-                            {% set ie = result.get('independent_evidence') or {} %}
-                            {% if ie.get('status') == 'unavailable' %}
-                                <span class="cv-empty">No evidence-backed address could be confirmed. Independent public-search providers were unavailable.</span>
-                            {% else %}
-                                <span class="cv-empty">No evidence-backed address could be confirmed from accessible sources.</span>
-                            {% endif %}
+                            <span class="cv-empty">Address not available. No evidence-backed address could be confirmed from accessible sources.</span>
                         {% endif %}
                     </div>
                 </div>
                 <div class="info-item" style="grid-column:1/-1;"><h4>Information sources</h4>
                     <div class="value">
+                        {% set ie = result.get('independent_evidence') or {} %}
+                        {% if ie.get('matches') %}
+                        <div style="margin-bottom:10px;">
+                            <div style="font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px;">Independent public-search references (unverified)</div>
+                            <ul>
+                                {% for m in ie.get('matches', []) %}
+                                <li>
+                                    {% if m.get('url') and (m.get('url').startswith('http://') or m.get('url').startswith('https://')) %}
+                                    <a href="{{ m.get('url') }}" target="_blank" rel="noopener noreferrer">{{ m.get('url') }}</a>
+                                    {% else %}{{ m.get('url') or m.get('title') or 'Reference' }}{% endif %}
+                                    <span style="color:var(--muted);font-weight:600;"> ? {{ m.get('title') or 'Public reference' }} ({{ m.get('evidence_category') or 'reference' }}, unverified)</span>
+                                </li>
+                                {% endfor %}
+                            </ul>
+                            <p class="cv-note">Independent references are supporting leads only. They are not treated as verified company identity or address unless confirmed by accessible source evidence.</p>
+                        </div>
+                        {% endif %}
                         {% if result.get('sources') %}
+                        <div style="font-size:12px;font-weight:800;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px;">Checked / evidence sources</div>
                         <ul>
                             {% for source in result.get('sources', []) %}
                             <li>
                                 {% if source.get('url') and (source.get('url').startswith('http://') or source.get('url').startswith('https://')) %}
                                 <a href="{{ source.get('url') }}" target="_blank" rel="noopener noreferrer">{{ source.get('url') }}</a>
                                 {% else %}{{ source.get('url') }}{% endif %}
-                                <span style="color:var(--muted);font-weight:600;"> — {{ source.get('label') }}</span>
+                                <span style="color:var(--muted);font-weight:600;"> ? {{ source.get('label') }}</span>
                             </li>
                             {% endfor %}
                         </ul>
-                        {% else %}<span class="cv-empty">No sources were recorded.</span>{% endif %}
+                        {% elif not ie.get('matches') %}<span class="cv-empty">No sources were recorded.</span>{% endif %}
+                        {% if ie.get('status') == 'unavailable' %}
+                        <p class="cv-note" style="margin-top:8px;">Independent public-search providers were unavailable; no references were fabricated.</p>
+                        {% endif %}
                     </div>
                 </div>
             </div>
@@ -293,13 +334,13 @@
                             </div>
                             {% endif %}
                             {% else %}
-                            <p class="cv-empty" style="margin-top:10px;">No validated map link available for this address.</p>
+                            <p class="cv-empty" style="margin-top:10px;">Address not available for map link.</p>
                             {% endif %}
                         </div>
                         {% endfor %}
                     </div>
                 {% else %}
-                    <p class="cv-empty" style="margin-top:14px;"><strong>Company location not available.</strong> Company location could not be confirmed from available evidence.</p>
+                    <p class="cv-empty" style="margin-top:14px;"><strong>Address not available.</strong> Company location could not be confirmed from available evidence.</p>
                     <p class="location-note">No evidence-backed address was confirmed, so no map link is shown.</p>
                 {% endif %}
             </div>

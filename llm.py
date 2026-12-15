@@ -1,11 +1,8 @@
 import json
-import logging
 import os
 import re
 import urllib.error
 import urllib.request
-
-logger = logging.getLogger(__name__)
 
 OLLAMA_URL = os.environ.get(
     "OLLAMA_URL", "http://localhost:11434"
@@ -62,13 +59,13 @@ def _ollama_chat(messages, temperature=0.3):
         }
 
     def _post(url, payload):
-        req = urllib.request.Request(
+        request = urllib.request.Request(
             f"{url}/api/chat",
             data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
             return response.read().decode("utf-8")
 
     urls = [OLLAMA_URL]
@@ -100,10 +97,6 @@ def _ollama_chat(messages, temperature=0.3):
                     detail = json.loads(body).get("error", "") or body
                 except Exception:
                     detail = str(exc)
-                logger.warning(
-                    "Ollama HTTP error (model=%s url=%s status=%s): %s",
-                    MODEL, url, exc.code, (detail or "")[:500],
-                )
                 # Retry once with smaller context for memory-allocation failures.
                 if _is_memory_error(detail) and (num_ctx, num_predict) != attempts[-1]:
                     last_memory_detail = detail
@@ -124,23 +117,11 @@ def _ollama_chat(messages, temperature=0.3):
                 ) from exc
             except OSError as exc:
                 last_exc = exc
-                logger.warning(
-                    "Ollama connection error (model=%s url=%s): %s",
-                    MODEL, url, exc,
-                )
 
         if raw is None:
             # Memory retry case breaks inner loop with raw None but has detail.
             if last_memory_detail and (num_ctx, num_predict) != attempts[-1]:
-                logger.info(
-                    "Retrying Ollama with smaller context after memory error (num_ctx=%s num_predict=%s).",
-                    low_ctx, low_predict,
-                )
                 continue
-            logger.error(
-                "Ollama unreachable (configured_url=%s model=%s): %s",
-                OLLAMA_URL, MODEL, last_exc,
-            )
             raise OllamaError(
                 f"Could not reach Ollama at {OLLAMA_URL}. "
                 f"Check that Ollama is running and the '{MODEL}' model is available."
@@ -166,15 +147,12 @@ def _ollama_chat(messages, temperature=0.3):
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
-
-
 def _gemini_chat(messages, temperature=0.3):
     if not GEMINI_API_KEY:
         raise OllamaError("Gemini API key is not configured.")
     try:
         from google import genai
         from google.genai import types
-
         system_parts = []
         conversation = []
         for item in messages:
@@ -190,9 +168,9 @@ def _gemini_chat(messages, temperature=0.3):
         client = genai.Client(api_key=GEMINI_API_KEY)
         response = client.models.generate_content(
             model=GEMINI_MODEL,
-            contents="\n".join(conversation),
+            contents="\\n".join(conversation),
             config=types.GenerateContentConfig(
-                system_instruction="\n".join(system_parts),
+                system_instruction="\\n".join(system_parts),
                 temperature=temperature,
             ),
         )
@@ -201,25 +179,19 @@ def _gemini_chat(messages, temperature=0.3):
             raise ValueError("Gemini returned an empty response.")
         return reply
     except Exception as exc:
-        logger.exception("Gemini fallback failed (model=%s).", GEMINI_MODEL)
         raise OllamaError(
             "Gemini fallback could not generate a response. "
             "Please check the Gemini API configuration."
         ) from exc
-
-
 def chat(messages, temperature=0.3):
     try:
         return _ollama_chat(messages, temperature)
     except OllamaError as ollama_exc:
-        logger.warning("Ollama chat failed, attempting Gemini fallback: %s", ollama_exc)
         if not GEMINI_API_KEY:
-            logger.warning("Gemini fallback skipped: GEMINI_API_KEY is not configured.")
             raise
         try:
             return _gemini_chat(messages, temperature)
         except OllamaError as gemini_exc:
-            logger.error("Both Ollama and Gemini failed (gemini_model=%s).", GEMINI_MODEL)
             raise OllamaError(
                 f"Ollama unavailable; Gemini fallback failed. "
                 f"Details: {gemini_exc}"

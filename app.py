@@ -417,15 +417,12 @@ def ai_chat():
         })
 
     except OllamaError as exc:
-        # Log server-side for diagnosis; message is already sanitized (no secrets).
-        app.logger.warning("POST /chat failed (Ollama/Gemini): %s", exc)
 
         return jsonify({
             "error": str(exc)
         }), 503
 
     except Exception:
-        app.logger.exception("POST /chat unexpected error")
 
         return jsonify({
             "error": "Something went wrong. Please try again."

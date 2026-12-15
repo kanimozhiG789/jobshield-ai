@@ -1,0 +1,51 @@
+{% extends "auth/base.html" %}
+
+{% block title %}Log in | JobShield AI{% endblock %}
+
+{% block content %}
+<h1 class="auth-heading">Log in to JobShield AI</h1>
+<p class="auth-subheading">Access your intelligent job risk analysis and verification dashboard.</p>
+
+{% if error %}
+<div class="form-alert" role="alert">{{ error }}</div>
+{% endif %}
+
+<form method="POST" action="{{ url_for('auth.login') }}" class="auth-form" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    {% if next_url %}
+    <input type="hidden" name="next" value="{{ next_url }}">
+    {% endif %}
+
+    <div class="field-group">
+        <label class="field-label" for="username">Email or Username</label>
+        <div class="input-wrap">
+            <span class="input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none"><path d="M4 7l8 6 8-6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><rect x="3" y="5" width="18" height="14" rx="2.5" stroke="currentColor" stroke-width="1.7"/></svg>
+            </span>
+            <input id="username" name="username" type="text" value="{{ username }}" autocomplete="username" maxlength="254" placeholder="Enter your email or username" required>
+        </div>
+    </div>
+
+    <div class="field-group">
+        <div class="field-label-row">
+            <label class="field-label" for="password">Password</label>
+            <a class="forgot-link" href="{{ url_for('auth.forgot_password') }}">Forgot password?</a>
+        </div>
+        <div class="input-wrap">
+            <span class="input-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="10" width="16" height="10" rx="2.2" stroke="currentColor" stroke-width="1.7"/><path d="M8 10V7a4 4 0 1 1 8 0v3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </span>
+            <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" placeholder="Enter your password" required>
+        </div>
+    </div>
+
+    <label class="checkbox-row" for="remember" style="display:none;">
+        <input id="remember" name="remember" type="checkbox">
+        Keep me signed in
+    </label>
+
+    <button type="submit" class="auth-submit">Log In</button>
+</form>
+
+<p class="auth-alt">Don't have an account? <a href="{{ url_for('auth.register') }}">Register</a></p>
+{% endblock %}

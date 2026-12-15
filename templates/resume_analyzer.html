@@ -1,0 +1,246 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Resume Analyzer | JobShield AI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        .ra-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:20px;margin-top:18px}
+        .ra-card{background:var(--glass);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:var(--radius);padding:24px;box-shadow:var(--shadow)}
+        .ra-card h3{margin-bottom:6px;font-size:20px}.ra-card p.muted{color:var(--muted);font-size:13px;margin-bottom:16px}
+        .ra-field{margin-bottom:14px}.ra-field label{display:block;font-size:13px;font-weight:700;margin-bottom:6px;color:var(--ink)}
+        .ra-field input[type=text],.ra-field input[type=url],.ra-field select,.ra-field textarea,.ra-field input[type=file]{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--border-strong);background:rgba(255,255,255,.72);color:var(--ink);font:inherit}
+        .ra-field textarea{min-height:160px;resize:vertical}.ra-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+        .source-pill{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;font-size:12px;font-weight:700;margin:8px 0 14px}
+        .source-official{background:rgba(52,168,110,.12);color:#1f7a52;border:1px solid rgba(52,168,110,.25)}
+        .source-unverified{background:rgba(245,182,158,.2);color:#9a4d32;border:1px solid rgba(245,182,158,.45)}
+        .result-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:16px 0}
+        .metric{background:rgba(255,255,255,.65);border:1px solid var(--border);border-radius:16px;padding:16px}.metric h4{font-size:12px;color:var(--muted);margin-bottom:6px}.metric .val{font-size:28px;font-weight:800;color:var(--ink)}
+        .compare-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+        .compare-col{background:rgba(255,255,255,.6);border:1px solid var(--border);border-radius:16px;padding:16px}
+        .compare-col h4{margin-bottom:10px;font-size:15px}.compare-col ul{padding-left:18px;margin:0}.compare-col li{margin-bottom:8px;font-size:13px;line-height:1.55;color:var(--ink-soft)}
+        .tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;margin-left:6px}
+        .tag-tech{background:#d9e6f5;color:#35557d}.tag-soft{background:#f5e3dc;color:#8a4f3a}.tag-qual{background:#e9e8f8;color:#4e4d73}.tag-exp{background:#e3efe8;color:#3d6a57}
+        .section-block{margin-top:18px}.section-block h4{font-size:15px;margin-bottom:8px}.bullet-list{padding-left:18px}.bullet-list li{margin-bottom:6px;font-size:13px;color:var(--ink-soft);line-height:1.55}
+        .notice-warn{background:rgba(245,182,158,.18);border:1px solid rgba(245,182,158,.4);padding:12px 14px;border-radius:12px;font-size:13px;color:#7a4332;margin-top:12px}
+        .actions-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+        .secondary-link{display:inline-flex;align-items:center;gap:8px;padding:12px 16px;border-radius:12px;border:1px solid var(--border-strong);color:var(--ink);text-decoration:none;font-weight:700;background:rgba(255,255,255,.55)}
+        .small-note{font-size:12px;color:var(--muted);margin-top:8px;line-height:1.6}
+        @media (max-width:1100px){.ra-grid,.compare-grid,.result-grid{grid-template-columns:1fr}.ra-row{grid-template-columns:1fr}}
+    </style>
+</head>
+<body>
+<div class="app-shell">
+    <div class="bg-particles" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <aside class="sidebar">
+        <div class="brand"><div class="brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="24" height="24" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 19 6v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-5"/></svg></div><div><h2>JobShield AI</h2><span>JOB RISK ANALYSIS</span></div></div>
+        <div class="nav-heading">MAIN MENU</div>
+        <nav class="navigation">
+            <a href="{{ url_for('dashboard') }}" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Dashboard</a>
+            <a href="{{ url_for('dashboard') }}#analyze" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>Analyze Job</a>
+            <a href="{{ url_for('resume_analyzer') }}" class="nav-link active"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5M9 13h6M9 17h4"/></svg></span>Resume Analyzer</a>
+            <a href="{{ url_for('dashboard') }}#assistant" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M12 3v2M12 19v2M4.2 7.2l1.8 1M18 15.8l1.8 1M3 12h2M19 12h2M4.2 16.8l1.8-1M18 8.2l1.8-1"/><circle cx="12" cy="12" r="3.2"/></svg></span>AI Assistant</a>
+            <a href="{{ url_for('company_verification') }}" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="m9 12 2 2 4-5"/><path d="M12 3 19 6v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/></svg></span>Company Verification</a>
+            <a href="{{ url_for('job_url_analyzer') }}" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg></span>Job URL Analyzer</a>
+        </nav>
+        <div class="sidebar-footer"><div class="mini-shield">&#128737;</div><h4>Resume Match</h4><p>Compare your resume against real job requirements.</p><span>Evidence-based only</span></div>
+    </aside>
+
+    <main class="main-content">
+        <div class="topbar">
+            <div><p class="breadcrumb">Workspace / Resume Analyzer</p><h2>Resume Analyzer & Job Skill Match</h2></div>
+            <div class="topbar-actions"><span class="status-badge"><span class="status-dot"></span> Evidence-based analysis</span><span class="user-chip">Signed in as <strong>{{ current_user.username }}</strong></span></div>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}<div class="flash-stack">{% for category, message in messages %}<div class="flash flash-{{ category }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+        {% endwith %}
+
+        <section class="hero reveal">
+            <div class="hero-content">
+                <span class="hero-tag">&#10022; COMPANY ROLE MATCHING</span>
+                <h1>Match Your Resume<br><span>To Real Requirements.</span></h1>
+                <p>Use an official careers-page URL or paste a job description. JobShield extracts requirements and compares them against your uploaded resume without inventing skills or experience.</p>
+            </div>
+        </section>
+
+        <div class="ra-grid">
+            <section class="ra-card reveal">
+                <h3>1) Add Company & Job Role Source</h3>
+                <p class="muted">Provide an official careers URL (verified) or paste a JD (unverified). Only extracted text is used.</p>
+                <form method="POST" action="{{ url_for('create_company_role') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="ra-row">
+                        <div class="ra-field"><label for="company_name">Company name</label><input id="company_name" name="company_name" type="text" maxlength="200" required placeholder="e.g., Example Corp"></div>
+                        <div class="ra-field"><label for="role_title">Job role / title</label><input id="role_title" name="role_title" type="text" maxlength="200" required placeholder="e.g., Software Engineer"></div>
+                    </div>
+                    <div class="ra-field">
+                        <label for="source_type">Requirement source</label>
+                        <select id="source_type" name="source_type" required>
+                            <option value="official_url">Company careers page URL (domain not independently verified)</option>
+                            <option value="user_jd">User-provided job description (unverified)</option>
+                        </select>
+                    </div>
+                    <div class="ra-field" id="urlField"><label for="source_url">Official careers/job URL</label><input id="source_url" name="source_url" type="url" maxlength="500" placeholder="https://company.com/careers/job-id"><p class="small-note">The URL is fetched server-side and the original URL is preserved. The domain is not independently verified as company-owned; confirm it before trusting the posting. Local/private network URLs are blocked.</p></div>
+                    <div class="ra-field" id="jdField" style="display:none;"><label for="jd_text">Job description text (paste)</label><textarea id="jd_text" name="jd_text" placeholder="Paste the full job description including responsibilities, required skills, qualifications, and experience."></textarea></div>
+                    <button type="submit" class="primary-button">Extract & Save Role Requirements</button>
+                </form>
+            </section>
+
+            <section class="ra-card reveal">
+                <h3>2) Analyze Resume Against Selected Role</h3>
+                <p class="muted">Upload a PDF/DOCX resume. The comparison uses only extracted resume text and saved role requirements.</p>
+                <form method="POST" action="{{ url_for('match_resume') }}" enctype="multipart/form-data">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="ra-field">
+                        <label for="role_id">Selected company role</label>
+                        <select id="role_id" name="role_id" required>
+                            <option value="">Select a saved role</option>
+                            {% for r in roles %}
+                            <option value="{{ r.id }}" {% if selected_role and selected_role.id == r.id %}selected{% endif %}>{{ r.company_name }} - {{ r.role_title }} ({{ 'Official' if r.source_type == 'official_url' else 'Unverified JD' }})</option>
+                            {% endfor %}
+                        </select>
+                        <p class="small-note">Changing this selection loads that role's saved requirements. Resume analysis uses the selected role ID only.</p>
+                    </div>
+                    <div class="ra-field"><label for="resume_file">Resume file (PDF or DOCX)</label><input id="resume_file" name="resume_file" type="file" accept=".pdf,.docx" required><p class="small-note">Max 5 MB. No skills/experience are invented; missing items are reported as gaps. Categories with no extracted requirements are excluded from scoring.</p></div>
+                    <button type="submit" class="primary-button">Analyze Resume Match</button>
+                </form>
+
+                {% if selected_role %}
+                <div class="section-block">
+                    <h4>Selected role requirements (extracted)</h4>
+                    {% if selected_role.source_type == 'official_url' %}
+                    <div class="source-pill source-official">Company careers URL provided — domain not independently verified</div>
+                    <p class="small-note"><strong>URL:</strong> <a href="{{ selected_role.source_url }}" target="_blank" rel="noopener noreferrer">{{ selected_role.source_url }}</a></p>
+                    {% else %}
+                    <div class="source-pill source-unverified">User-provided job description (unverified)</div>
+                    {% endif %}
+                    {% set req = selected_role.requirements() %}
+                    <div class="section-block"><h4>Technical skills</h4><ul class="bullet-list">{% for s in req.get('technical_skills', []) %}<li>{{ s }}</li>{% else %}<li>No technical skills confidently extracted.</li>{% endfor %}</ul></div>
+                    <div class="section-block"><h4>Soft skills</h4><ul class="bullet-list">{% for s in req.get('soft_skills', []) %}<li>{{ s }}</li>{% else %}<li>No soft skills confidently extracted.</li>{% endfor %}</ul></div>
+                    <div class="section-block"><h4>Qualifications</h4><ul class="bullet-list">{% for s in req.get('qualifications', []) %}<li>{{ s }}</li>{% else %}<li>No qualifications confidently extracted.</li>{% endfor %}</ul></div>
+                    <div class="section-block"><h4>Experience requirements</h4><ul class="bullet-list">{% for s in req.get('experience_requirements', []) %}<li>{{ s }}</li>{% else %}<li>No experience requirement confidently extracted.</li>{% endfor %}</ul></div>
+                </div>
+                {% endif %}
+            </section>
+        </div>
+        {% if comparison %}
+        <section class="ra-card reveal" style="margin-top:20px;">
+            <div class="card-heading" style="display:flex;justify-content:space-between;gap:16px;align-items:flex-start;">
+                <div>
+                    <h3>3) Match Results</h3>
+                    <p class="muted">{{ comparison.source.company_name }} — {{ comparison.source.role_title }}</p>
+                    {% if comparison.source.source_type == 'official_url' %}
+                    <div class="source-pill source-official">Company careers URL provided — domain not independently verified</div>
+                    <p class="small-note"><strong>Source URL:</strong> <a href="{{ comparison.source.source_url }}" target="_blank" rel="noopener noreferrer">{{ comparison.source.source_url }}</a></p>
+                    {% else %}
+                    <div class="source-pill source-unverified">User-provided job description (unverified)</div>
+                    {% endif %}
+                </div>
+                <div class="actions-row">
+                    {% if last_match %}<a class="secondary-link" href="{{ url_for('download_resume_draft', match_id=last_match.id) }}">Download Improved Resume (PDF)</a>{% endif %}
+                </div>
+            </div>
+
+            {% set score_available = comparison.get('score_available', comparison.get('overall_match_percent') is not none) %}
+            {% set score_reliable = comparison.get('score_reliable', true) %}
+            {% set cat = comparison.get('category_status', {}) %}
+            <div class="result-grid">
+                <div class="metric"><h4>Overall Match</h4><div class="val">{% if score_available %}{{ comparison.overall_match_percent }}%{% else %}N/A{% endif %}</div>{% if not score_available %}<p class="small-note">Insufficient extracted requirements to calculate a reliable score.</p>{% elif not score_reliable %}<p class="small-note">Limited extracted requirements; score may be less reliable.</p>{% endif %}</div>
+                <div class="metric"><h4>Technical Score</h4><div class="val">{% if cat.get('technical') == 'scored' %}{{ comparison.score_breakdown.technical }}{% else %}Excluded{% endif %}</div><p class="small-note">{% if cat.get('technical') == 'scored' %}Scored (category included).{% else %}No technical requirements extracted / not scored.{% endif %}</p></div>
+                <div class="metric"><h4>Qualifications / Experience</h4><div class="val">{% if cat.get('qualifications') == 'scored' or cat.get('experience') == 'scored' %}{{ comparison.score_breakdown.qualifications + comparison.score_breakdown.experience }}{% else %}Excluded{% endif %}</div><p class="small-note">{% if cat.get('qualifications') == 'scored' or cat.get('experience') == 'scored' %}Only extracted categories counted.{% else %}No qualification/experience requirements extracted / not scored.{% endif %}</p></div>
+                <div class="metric"><h4>Soft Skills Score</h4><div class="val">{% if cat.get('soft') == 'scored' %}{{ comparison.score_breakdown.soft }}{% else %}Excluded{% endif %}</div><p class="small-note">{% if cat.get('soft') == 'scored' %}Scored (category included).{% else %}No soft-skill requirements extracted / not scored.{% endif %}</p></div>
+            </div>
+            <div class="notice-warn"><strong>Important:</strong> {{ comparison.disclaimer }} This tool does not invent missing skills or experience. "Company careers URL provided" means the URL was supplied/fetched; the domain is not independently verified as company-owned. Always confirm the real company careers domain.</div>
+            {% if not score_available %}
+            <div class="notice-warn" style="margin-top:10px;"><strong>Insufficient extracted requirements:</strong> No structured requirements were confidently extracted, so a reliable match percentage cannot be calculated. Provide a clearer official URL or paste a full job description with skills, qualifications, and experience sections.</div>
+            {% elif not score_reliable %}
+            <div class="notice-warn" style="margin-top:10px;"><strong>Limited score reliability:</strong> Very few requirements were extracted. The percentage is normalized across extracted categories only, but you should review the source text.</div>
+            {% endif %}
+
+            <div class="compare-grid">
+                <div class="compare-col">
+                    <h4>Matched</h4>
+                    <ul>
+                    {% for item in comparison.matched.technical_skills %}<li>{{ item.item }} <span class="tag tag-tech">Technical</span></li>{% endfor %}
+                    {% for item in comparison.matched.soft_skills %}<li>{{ item.item }} <span class="tag tag-soft">Soft</span></li>{% endfor %}
+                    {% for item in comparison.matched.qualifications %}<li>{{ item.item }} <span class="tag tag-qual">Qualification</span></li>{% endfor %}
+                    {% for item in comparison.matched.experience %}<li>{{ item.item }} <span class="tag tag-exp">Experience</span></li>{% endfor %}
+                    {% if not comparison.matched.technical_skills and not comparison.matched.soft_skills and not comparison.matched.qualifications and not comparison.matched.experience %}<li>No clear matches found.</li>{% endif %}
+                    </ul>
+                </div>
+                <div class="compare-col">
+                    <h4>Partially Matched</h4>
+                    <ul>
+                    {% for item in comparison.partial.technical_skills %}<li>{{ item.item }} <span class="tag tag-tech">Technical</span><br><small>{{ item.evidence }}</small></li>{% endfor %}
+                    {% for item in comparison.partial.soft_skills %}<li>{{ item.item }} <span class="tag tag-soft">Soft</span><br><small>{{ item.evidence }}</small></li>{% endfor %}
+                    {% for item in comparison.partial.qualifications %}<li>{{ item.item }} <span class="tag tag-qual">Qualification</span><br><small>{{ item.evidence }}</small></li>{% endfor %}
+                    {% for item in comparison.partial.experience %}<li>{{ item.item }} <span class="tag tag-exp">Experience</span><br><small>{{ item.evidence }}</small></li>{% endfor %}
+                    {% if not comparison.partial.technical_skills and not comparison.partial.soft_skills and not comparison.partial.qualifications and not comparison.partial.experience %}<li>No partial matches detected.</li>{% endif %}
+                    </ul>
+                </div>
+                <div class="compare-col">
+                    <h4>Missing / Not Evidenced</h4>
+                    <ul>
+                    {% for item in comparison.missing.technical_skills %}<li>{{ item.item }} <span class="tag tag-tech">Technical</span></li>{% endfor %}
+                    {% for item in comparison.missing.soft_skills %}<li>{{ item.item }} <span class="tag tag-soft">Soft</span></li>{% endfor %}
+                    {% for item in comparison.missing.qualifications %}<li>{{ item.item }} <span class="tag tag-qual">Qualification</span></li>{% endfor %}
+                    {% for item in comparison.missing.experience %}<li>{{ item.item }} <span class="tag tag-exp">Experience</span></li>{% endfor %}
+                    {% if not comparison.missing.technical_skills and not comparison.missing.soft_skills and not comparison.missing.qualifications and not comparison.missing.experience %}<li>No missing items detected from extracted requirements.</li>{% endif %}
+                    </ul>
+                </div>
+            </div>
+
+            <div class="section-block">
+                <h4>Required qualifications / experience (from selected source)</h4>
+                <ul class="bullet-list">
+                    {% for s in comparison.requirements.get('qualifications', []) %}<li>{{ s }}</li>{% else %}<li>No qualification requirement confidently extracted.</li>{% endfor %}
+                    {% for s in comparison.requirements.get('experience_requirements', []) %}<li>{{ s }}</li>{% else %}<li>No experience requirement confidently extracted.</li>{% endfor %}
+                </ul>
+            </div>
+
+            <div class="section-block">
+                <h4>Improvement suggestions (evidence-based)</h4>
+                <ul class="bullet-list">{% for s in comparison.suggestions %}<li>{{ s }}</li>{% endfor %}</ul>
+                <p class="small-note">Suggestions only point to gaps found in the extracted text. Add items only if they are true for you.</p>
+            </div>
+        </section>
+        {% endif %}
+
+        <footer class="dashboard-footer reveal" style="margin-top:24px;"><div><strong>&#128737; JobShield AI</strong><p>Resume analysis uses extracted text only. No fabricated skills or experience.</p></div><span>Student Research Prototype | 2026</span></footer>
+    </main>
+</div>
+<script>
+(() => {
+  const sourceType = document.getElementById('source_type');
+  const urlField = document.getElementById('urlField');
+  const jdField = document.getElementById('jdField');
+  const roleSelect = document.getElementById('role_id');
+  function sync() {
+    const isUrl = sourceType.value === 'official_url';
+    urlField.style.display = isUrl ? '' : 'none';
+    jdField.style.display = isUrl ? 'none' : '';
+    document.getElementById('source_url').required = isUrl;
+    document.getElementById('jd_text').required = !isUrl;
+  }
+  sourceType.addEventListener('change', sync); sync();
+  if (roleSelect) {
+    roleSelect.addEventListener('change', () => {
+      const val = roleSelect.value;
+      const url = new URL(window.location.href);
+      if (val) url.searchParams.set('role_id', val); else url.searchParams.delete('role_id');
+      // Clear stale match display when switching roles.
+      url.searchParams.delete('match_id');
+      window.location.assign(url.toString());
+    });
+  }
+  const revealEls = document.querySelectorAll('.reveal');
+  if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => { entries.forEach(e => { if (e.isIntersecting){ e.target.classList.add('visible'); io.unobserve(e.target);} }); }, {threshold:0.12});
+    revealEls.forEach(el=>io.observe(el));
+  } else { revealEls.forEach(el=>el.classList.add('visible')); }
+})();
+</script>
+</body>
+</html>

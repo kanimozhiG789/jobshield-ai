@@ -1,6 +1,17 @@
 flask
+Flask-SQLAlchemy
+Flask-Login
 pandas
 scikit-learn
 numpy
 joblib
+pytesseract
+pymupdf
+Pillow
 gunicorn
+requests
+beautifulsoup4
+python-docx
+python-dotenv
+
+google-genai

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}JobShield AI{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/auth.css') }}">
+</head>
+<body class="auth-body">
+<div class="auth-page">
+    <section class="auth-panel">
+        <a class="auth-brand" href="{{ url_for('home') }}" aria-label="JobShield AI home">
+            <span class="brand-mark" aria-hidden="true">
+                <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <linearGradient id="logoFill" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#7fe9ff"/>
+                            <stop offset="100%" stop-color="#2f8bff"/>
+                        </linearGradient>
+                    </defs>
+                    <path d="M32 6 L52 13 V30 C52 42 43.5 51.5 32 57 C20.5 51.5 12 42 12 30 V13 Z" fill="url(#logoFill)" fill-opacity=".18" stroke="url(#logoFill)" stroke-width="2.2"/>
+                    <path d="M32 14 L45 18.5 V30 C45 38.5 39.2 45.3 32 49.2 C24.8 45.3 19 38.5 19 30 V18.5 Z" fill="url(#logoFill)" fill-opacity=".28" stroke="#8fefff" stroke-width="1.2"/>
+                    <path d="M26.5 32.5 L30.2 36.2 L38.5 27.5" stroke="#e9fbff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+            </span>
+            <span class="brand-name">JobShield <span>AI</span></span>
+        </a>
+
+        <div class="auth-panel-inner">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            <div class="flash-stack">
+                {% for category, message in messages %}
+                <div class="flash flash-{{ category }}">{{ message }}</div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% endwith %}
+
+            {% block content %}{% endblock %}
+
+            <p class="auth-legal">? 2026 JobShield AI</p>
+        </div>
+    </section>
+
+    <section class="auth-visual" aria-hidden="true">
+        <div class="beam beam-b1"></div>
+        <div class="beam beam-b2"></div>
+        <div class="beam beam-b3"></div>
+        <div class="beam beam-b4"></div>
+        <div class="scene">
+            <div class="scene-glow"></div>
+            <div class="floor-glow"></div>
+
+            <div class="particles">
+                <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+            </div>
+
+            <div class="ring ring-a"></div>
+            <div class="ring ring-b"></div>
+            <div class="ring ring-c"></div>
+            <div class="ring ring-d"></div>
+            <div class="ring ring-e"></div>
+
+            <div class="shield-wrap">
+                <svg class="shield-svg" viewBox="0 0 260 320" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Protective shield">
+                    <defs>
+                        <linearGradient id="shieldOuter" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#9be8ff" stop-opacity=".95"/>
+                            <stop offset="45%" stop-color="#3f9cff" stop-opacity=".85"/>
+                            <stop offset="100%" stop-color="#1a5fd6" stop-opacity=".95"/>
+                        </linearGradient>
+                        <linearGradient id="shieldInner" x1="0%" y1="0%" x2="40%" y2="100%">
+                            <stop offset="0%" stop-color="#dff8ff" stop-opacity=".95"/>
+                            <stop offset="35%" stop-color="#6dc8ff" stop-opacity=".55"/>
+                            <stop offset="100%" stop-color="#1e63c9" stop-opacity=".75"/>
+                        </linearGradient>
+                        <linearGradient id="shieldFace" x1="20%" y1="0%" x2="80%" y2="100%">
+                            <stop offset="0%" stop-color="#2a7de8" stop-opacity=".55"/>
+                            <stop offset="50%" stop-color="#1b5fc2" stop-opacity=".35"/>
+                            <stop offset="100%" stop-color="#0d3f8f" stop-opacity=".55"/>
+                        </linearGradient>
+                        <linearGradient id="shine" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stop-color="#ffffff" stop-opacity=".75"/>
+                            <stop offset="45%" stop-color="#b8f1ff" stop-opacity=".15"/>
+                            <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+                        </linearGradient>
+                        <filter id="shieldGlow" x="-20%" y="-10%" width="140%" height="140%">
+                            <feGaussianBlur stdDeviation="4" result="blur"/>
+                            <feMerge>
+                                <feMergeNode in="blur"/>
+                                <feMergeNode in="SourceGraphic"/>
+                            </feMerge>
+                        </filter>
+                    </defs>
+                    <!-- outer shell -->
+                    <path d="M130 24 L228 58 V150 C228 214 186 262 130 294 C74 262 32 214 32 150 V58 Z" fill="url(#shieldOuter)" fill-opacity=".22" stroke="url(#shieldOuter)" stroke-width="2.4" filter="url(#shieldGlow)"/>
+                    <!-- inner plate -->
+                    <path d="M130 42 L210 71 V150 C210 204 175 244 130 271 C85 244 50 204 50 150 V71 Z" fill="url(#shieldFace)" stroke="#9feaff" stroke-opacity=".85" stroke-width="1.8"/>
+                    <!-- inset bevel -->
+                    <path d="M130 58 L194 83 V148 C194 194 165 228 130 250 C95 228 66 194 66 148 V83 Z" fill="url(#shieldInner)" fill-opacity=".18" stroke="#bff4ff" stroke-opacity=".45" stroke-width="1.2"/>
+                    <!-- circuit/check mark -->
+                    <path d="M98 152 L122 176 L168 122" fill="none" stroke="#ecfcff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M98 152 L122 176 L168 122" fill="none" stroke="#7ee9ff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+                    <!-- circuit lines -->
+                    <path d="M168 122 L188 122 L188 104" fill="none" stroke="#8eefff" stroke-width="1.8" stroke-linecap="round"/>
+                    <circle cx="188" cy="100" r="3.5" fill="#baf6ff"/>
+                    <path d="M98 152 L78 152 L78 172" fill="none" stroke="#8eefff" stroke-width="1.8" stroke-linecap="round"/>
+                    <circle cx="78" cy="176" r="3.5" fill="#baf6ff"/>
+                    <path d="M130 250 L130 228" fill="none" stroke="#8eefff" stroke-width="1.5" stroke-linecap="round" stroke-opacity=".8"/>
+                    <circle cx="130" cy="224" r="3" fill="#baf6ff"/>
+                    <!-- shine sweep -->
+                    <path d="M70 70 C100 52, 150 48, 190 76 L176 90 C145 68, 108 72, 84 96 Z" fill="url(#shine)" opacity=".7"/>
+                    <!-- edge highlights -->
+                    <path d="M130 42 L210 71 V110" fill="none" stroke="#ffffff" stroke-opacity=".45" stroke-width="1.5" stroke-linecap="round"/>
+                    <path d="M50 150 V190 C60 220, 82 244, 110 262" fill="none" stroke="#7fdcff" stroke-opacity=".35" stroke-width="1.5" stroke-linecap="round"/>
+                </svg>
+            </div>
+            <div class="scan-sweep"></div>
+        </div>
+    </section>
+</div>
+{% block scripts %}{% endblock %}
+</body>
+</html>

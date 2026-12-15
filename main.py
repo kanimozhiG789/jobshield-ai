@@ -6,6 +6,8 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report
 
+from llm import MODEL, OllamaError, chat
+
 # ==========================================
 # 1. LOAD DATASET
 # ==========================================
@@ -240,47 +242,59 @@ print("\n" + "=" * 50)
 print("       JOBSHIELD AI COMPLETED")
 print("=" * 50)
 # ==========================================
-# 16. JOBSHIELD AI CHAT ASSISTANT
+# 16. JOBSHIELD AI CHAT ASSISTANT (OLLAMA)
 # ==========================================
 
 print("\n" + "=" * 50)
 print("       JOBSHIELD AI CHAT ASSISTANT")
 print("=" * 50)
 
-print("Ask questions about job safety.")
-print("Type 'exit' to stop.")
+print(f"Local model: {MODEL} via Ollama")
+print("Ask questions about this job. Type 'exit' to stop.")
+
+prediction_label = (
+    "Suspicious indicators detected"
+    if prediction == 1
+    else "No strong suspicious pattern detected"
+)
+score = round(probabilities[1] * 100, 2)
+warning_summary = (
+    "; ".join(warnings) if warnings else "None of the basic warning rules matched."
+)
+
+system_prompt = (
+    "You are JobShield AI, a job-scam awareness assistant for students. "
+    "Answer questions about the job advertisement the user just analyzed. "
+    "Be concise (2-4 sentences), calm, and practical. "
+    "Never claim the job is definitely fraudulent; explain what the reader should verify. "
+    "Do not invent facts, company names, or numbers.\n\n"
+    f"Job advertisement:\n{job_text.strip()}\n\n"
+    f"Model result: {prediction_label}\n"
+    f"Fraud-label score: {score}%\n"
+    f"Rule-based indicators: {warning_summary}"
+)
+
+conversation = [{"role": "system", "content": system_prompt}]
 
 while True:
 
-    question = input("\nYou: ").lower().strip()
+    question = input("\nYou: ").strip()
 
-    if question == "exit":
+    if question.lower() in {"exit", "quit"}:
         print("JobShield AI: Thank you for using JobShield AI!")
         break
 
-    elif "suspicious" in question or "why" in question:
+    if not question:
+        continue
 
-        print("JobShield AI: This job contains warning indicators.")
-        print("Check payment requests, salary claims,")
-        print("and recruiter contact details independently.")
+    conversation.append({"role": "user", "content": question})
 
-    elif "verify" in question or "company" in question:
+    try:
+        answer = chat(conversation)
+    except OllamaError as exc:
+        print(f"JobShield AI: {exc}")
+        conversation.pop()
+        continue
 
-        print("JobShield AI: Visit the official company website.")
-        print("Check its careers page and recruiter details.")
-
-    elif "payment" in question or "money" in question or "fee" in question:
-
-        print("JobShield AI: Be cautious about requests to pay")
-        print("money to secure a job. Verify independently.")
-
-    elif "whatsapp" in question or "contact" in question:
-
-        print("JobShield AI: Verify the contact through")
-        print("the company's official communication channels.")
-
-    else:
-
-        print("JobShield AI: I can help you understand job risks.")
-        print("Ask about suspicious indicators, verification,")
-        print("payment requests or recruiter contacts.")
+    print(f"JobShield AI: {answer}")
+    conversation.append({"role": "assistant", "content": answer})

@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Job URL Analyzer | JobShield AI</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        .url-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:20px;margin-top:18px;align-items:start}
+        .url-card{background:var(--glass);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:var(--radius);padding:26px;box-shadow:var(--shadow)}
+        .url-card h3{margin-bottom:6px;font-size:20px;color:var(--ink)}
+        .url-card p.muted{color:var(--muted);font-size:13px;line-height:1.7;margin-bottom:16px}
+        .url-field{margin-bottom:14px}
+        .url-field label{display:block;font-size:13px;font-weight:700;margin-bottom:6px;color:var(--ink)}
+        .url-field input[type=url]{width:100%;padding:13px 15px;border-radius:12px;border:1px solid var(--border-strong);background:rgba(255,255,255,.75);color:var(--ink);font:inherit;font-size:14px;transition:border-color .2s ease, box-shadow .2s ease}
+        .url-field input[type=url]:focus{outline:none;border-color:#8DB9F0;box-shadow:0 0 0 4px rgba(141,185,240,.22)}
+        .url-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:6px}
+        .url-loading{display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--ink-soft);font-weight:600}
+        .url-loading[hidden]{display:none}
+        .url-spinner{width:18px;height:18px;border-radius:50%;border:2.5px solid rgba(141,185,240,.35);border-top-color:#3f6ea5;animation:urlSpin .8s linear infinite}
+        @keyframes urlSpin{to{transform:rotate(360deg)}}
+        .url-error{background:rgba(245,182,158,.18);border:1px solid rgba(245,182,158,.45);padding:13px 15px;border-radius:12px;font-size:13px;color:#7a4332;line-height:1.6;margin-top:16px}
+        .manual-divider{margin:22px 0 18px;border:none;border-top:1px solid var(--border)}
+        .manual-card{margin-top:20px}
+        .manual-field textarea{width:100%;min-height:180px;padding:13px 15px;border-radius:12px;border:1px solid var(--border-strong);background:rgba(255,255,255,.75);color:var(--ink);font:inherit;font-size:14px;line-height:1.65;resize:vertical;transition:border-color .2s ease, box-shadow .2s ease}
+        .manual-field textarea:focus{outline:none;border-color:#8DB9F0;box-shadow:0 0 0 4px rgba(141,185,240,.22)}
+        .manual-note{font-size:12px;color:var(--muted);line-height:1.6;margin-top:8px}
+        .manual-banner{background:rgba(245,182,158,.14);border:1px solid rgba(245,182,158,.4);padding:13px 15px;border-radius:12px;font-size:13px;color:#7a4332;line-height:1.65;margin-top:14px}
+        .url-tips{list-style:none;display:flex;flex-direction:column;gap:12px;margin-top:14px}
+        .url-tips li{display:flex;gap:12px;align-items:flex-start;font-size:13px;color:var(--ink-soft);line-height:1.65}
+        .url-tips li span{flex:0 0 auto;width:26px;height:26px;border-radius:8px;display:grid;place-items:center;background:rgba(141,185,240,.18);color:#2f6fb0;font-weight:800;font-size:13px}
+        .metrics-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:18px}
+        .metric{background:rgba(255,255,255,.62);border:1px solid var(--border);border-radius:16px;padding:16px 18px}
+        .metric .metric-label{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin-bottom:8px}
+        .metric .metric-value{font-size:26px;font-weight:800;color:var(--ink);line-height:1.1}
+        .metric .metric-value small{font-size:13px;font-weight:600;color:var(--muted)}
+        .metric-sub{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.5}
+        .pos-list{list-style:none;display:flex;flex-direction:column;gap:10px}
+        .pos-list li{padding:12px 16px;border-radius:14px;background:linear-gradient(180deg,#eaf6ef,#e0f0e7);border:1px solid rgba(52,168,110,.32);color:#1f6b47;font-size:14px;line-height:1.65;display:flex;gap:12px;align-items:flex-start}
+        .pos-list li span{font-weight:800}
+        .url-details{border:1px solid var(--border);border-radius:16px;background:rgba(255,255,255,.55);padding:4px 18px;margin-top:14px}
+        .url-details summary{cursor:pointer;font-weight:800;font-size:15px;color:var(--ink);padding:14px 0;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px}
+        .url-details summary::-webkit-details-marker{display:none}
+        .url-details summary::after{content:"+";font-size:20px;color:#2f6fb0;font-weight:800;line-height:1}
+        .url-details[open] summary::after{content:"–"}
+        .url-details summary:focus-visible{outline:2px solid #8DB9F0;outline-offset:3px;border-radius:8px}
+        .url-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:4px 0 18px}
+        .url-field-box{background:rgba(255,255,255,.66);border:1px solid var(--border);border-radius:12px;padding:12px 14px;min-width:0}
+        .url-field-box h4{font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);margin-bottom:6px}
+        .url-field-box .value{font-size:14px;font-weight:700;color:var(--ink);word-break:break-word;line-height:1.5}
+        .url-field-box .value.is-missing{color:var(--muted);font-weight:600;font-style:italic}
+        .url-field-box .value a{color:#2f6fb0;text-decoration:none;font-weight:700;word-break:break-all}
+        .url-field-box .value a:hover{text-decoration:underline}
+        .skill-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+        .skill-chip{font-size:12px;font-weight:700;color:#35557d;background:rgba(141,185,240,.2);border:1px solid rgba(141,185,240,.5);padding:4px 10px;border-radius:999px}
+        .url-description{white-space:pre-wrap;font-size:13.5px;line-height:1.75;color:var(--ink-soft);max-height:340px;overflow:auto;padding:4px 2px 16px;word-break:break-word}
+        .evidence-box{background:rgba(255,255,255,.6);border:1px solid var(--border);border-radius:16px;padding:16px;margin-top:14px}
+        .evidence-box h4{font-size:14px;margin-bottom:10px;color:var(--ink)}
+        .evidence-row{font-size:13px;line-height:1.7;color:var(--ink-soft);word-break:break-word;margin-bottom:6px}
+        .evidence-row strong{color:var(--ink)}
+        .evidence-row a{color:#2f6fb0;text-decoration:none;word-break:break-all}
+        .evidence-row a:hover{text-decoration:underline}
+        .url-history{display:flex;flex-direction:column;gap:10px}
+        .url-history-row{display:flex;justify-content:space-between;gap:12px;align-items:center;background:rgba(255,255,255,.6);border:1px solid var(--border);border-radius:14px;padding:12px 14px;flex-wrap:wrap}
+        .url-history-row .h-main{min-width:0}
+        .url-history-row strong{display:block;font-size:14px;color:var(--ink);word-break:break-word}
+        .url-history-row small{color:var(--muted);font-size:12px}
+        .url-history-row .h-act{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+        .url-score-pill{font-size:12px;font-weight:800;padding:3px 10px;border-radius:999px;background:rgba(141,185,240,.2);color:#35557d}
+        .url-link{font-size:12px;font-weight:700;color:#2f6fb0;text-decoration:none}
+        .url-link:hover{text-decoration:underline}
+        .url-empty{color:var(--muted);font-size:13px;line-height:1.6}
+        .cv-status{display:inline-flex;align-items:center;gap:8px;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:800;letter-spacing:.2px}
+        .v-ok{background:rgba(52,168,110,.14);color:#1f7a52;border:1px solid rgba(52,168,110,.35)}
+        .v-partial{background:rgba(245,182,158,.2);color:#9a4d32;border:1px solid rgba(245,182,158,.5)}
+        .v-bad{background:rgba(217,123,103,.18);color:#8f3626;border:1px solid rgba(217,123,103,.45)}
+        .v-unable{background:rgba(141,185,240,.2);color:#35557d;border:1px solid rgba(141,185,240,.5)}
+        .status-reason{background:rgba(255,255,255,.6);border:1px solid var(--border);border-radius:14px;padding:14px 16px;margin:16px 0;font-size:13px;line-height:1.65;color:var(--ink-soft)}
+        .url-banner{background:rgba(141,185,240,.16);border:1px solid rgba(141,185,240,.4);padding:12px 14px;border-radius:12px;font-size:13px;color:#35557d;margin-top:12px}
+        @media (max-width:1100px){.url-grid{grid-template-columns:1fr}.metrics-grid{grid-template-columns:1fr 1fr}.url-fields{grid-template-columns:1fr}}
+        @media (max-width:640px){.metrics-grid{grid-template-columns:1fr}.url-actions{flex-direction:column;align-items:stretch}.url-actions .primary-button{width:100%}}
+        @media (prefers-reduced-motion:reduce){.url-spinner{animation-duration:2.4s}}
+    </style>
+</head>
+<body>
+{% set cat_classes = {'Low':'v-ok','Moderate':'v-partial','High':'v-bad'} %}
+{% set category = (result.risk_category if result else '') or 'Low' %}
+<div class="app-shell">
+    <div class="bg-particles" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="24" height="24" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 19 6v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/><path d="m9 12 2 2 4-5"/></svg></div>
+            <div><h2>JobShield AI</h2><span>JOB RISK ANALYSIS</span></div>
+        </div>
+        <div class="nav-heading">MAIN MENU</div>
+        <nav class="navigation">
+            <a href="{{ url_for('dashboard') }}" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span>Dashboard</a>
+            <a href="{{ url_for('dashboard') }}#analyze" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>Analyze Job</a>
+            <a href="{{ url_for('job_url_analyzer') }}" class="nav-link active"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1"/><path d="M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/></svg></span>Job URL Analyzer</a>
+            <a href="{{ url_for('resume_analyzer') }}" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7z"/><path d="M14 2v5h5M9 13h6M9 17h4"/></svg></span>Resume Analyzer</a>
+            <a href="{{ url_for('company_verification') }}" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="m9 12 2 2 4-5"/><path d="M12 3 19 6v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3Z"/></svg></span>Company Verification</a>
+            {% if current_user.is_authenticated and current_user.is_admin %}
+            <a href="{{ url_for('admin_dashboard') }}" class="nav-link"><span class="nav-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" width="18" height="18"><path d="M12 3 20 6v5c0 5-3.5 7.5-8 9-4.5-1.5-8-4-8-9V6l8-3Z"/><path d="M8 12h8M12 8v8"/></svg></span>Admin Dashboard</a>
+            {% endif %}
+        </nav>
+        <div class="sidebar-footer">
+            <div class="mini-shield">&#128737;</div>
+            <h4>Check the Link</h4>
+            <p>A polished page is not proof of a real job. Verify before you apply.</p>
+            <span>Evidence-based assistance</span>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <div class="topbar">
+            <div><p class="breadcrumb">Workspace / Job URL Analyzer</p><h2>Job URL Analyzer</h2></div>
+            <div class="topbar-actions">
+                <span class="status-badge"><span class="status-dot"></span> Public pages only</span>
+                <span class="user-chip">Signed in as <strong>{{ current_user.username }}</strong></span>
+            </div>
+        </div>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% if messages %}<div class="flash-stack">{% for category_name, message in messages %}<div class="flash flash-{{ category_name }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+        {% endwith %}
+
+        <section class="hero reveal">
+            <div class="hero-content">
+                <span class="hero-tag">&#10022; ANALYZE A JOB LINK</span>
+                <h1>Paste the Link.<br><span>Check the Risk.</span></h1>
+                <p>Paste a public job advertisement URL from a site such as LinkedIn, Indeed, Naukri, or a company careers page. JobShield extracts the posting and checks it for common scam patterns.</p>
+            </div>
+        </section>
+
+        <div class="url-grid">
+            <section class="url-card reveal" id="analyze">
+                <h3>Job Advertisement URL</h3>
+                <p class="muted">Only public http/https job pages are fetched. Login walls, CAPTCHAs, and private or internal addresses are not accessed.</p>
+                <form id="job-url-form" method="POST" action="{{ url_for('job_url_analyzer') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="action" value="analyze_url">
+                    <div class="url-field">
+                        <label for="job_url">Paste the job posting URL</label>
+                        <input id="job_url" name="job_url" type="url" inputmode="url" maxlength="2000" required placeholder="https://www.example.com/careers/job/12345" value="{{ form.job_url }}" autocomplete="url">
+                    </div>
+                    <div class="url-actions">
+                        <button type="submit" id="analyze-btn" class="primary-button">Analyze Job <span class="btn-arrow">&rarr;</span></button>
+                        <span class="url-loading" id="url-loading" role="status" aria-live="polite" hidden>
+                            <span class="url-spinner" aria-hidden="true"></span>
+                            Fetching and analyzing the job page&hellip;
+                        </span>
+                    </div>
+                </form>
+                {% if error %}
+                <div class="url-error" role="alert"><strong>Notice:</strong> {{ error }}</div>
+                {% endif %}
+
+                <hr class="manual-divider">
+
+                <div class="manual-card">
+                    <h3>Can't access this job page? Paste the job description here.</h3>
+                    <p class="muted">If the job site blocks automated access (403/404/429) or the link cannot be reached, paste the job description text manually. The same fraud checks and AI explanation will be used.</p>
+                    <form id="manual-job-form" method="POST" action="{{ url_for('job_url_analyzer') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="action" value="analyze_manual">
+                        <div class="url-field manual-field">
+                            <label for="job_description_manual">Job description text</label>
+                            <textarea id="job_description_manual" name="job_description_manual" maxlength="20000" placeholder="Paste the full job description here (company, role, location, salary, requirements, application details, etc.)">{{ manual_text or '' }}</textarea>
+                        </div>
+                        <p class="manual-note">Manual text is analyzed as provided by you and is not verified against the original website. Do not include sensitive personal information.</p>
+                        <div class="url-actions">
+                            <button type="submit" id="manual-analyze-btn" class="primary-button">Analyze Pasted Description <span class="btn-arrow">&rarr;</span></button>
+                            <span class="url-loading" id="manual-loading" role="status" aria-live="polite" hidden>
+                                <span class="url-spinner" aria-hidden="true"></span>
+                                Analyzing the pasted description&hellip;
+                            </span>
+                        </div>
+                    </form>
+                    {% if manual_error %}
+                    <div class="url-error" role="alert"><strong>Notice:</strong> {{ manual_error }}</div>
+                    {% endif %}
+                </div>
+                <div class="url-banner">&#128274; Requests use timeouts, response-size limits, and redirect re-validation. Embedded credentials and non-standard ports are blocked.</div>
+            </section>
+
+            <section class="url-card reveal">
+                <h3>How this analysis works</h3>
+                <p class="muted">JobShield reads only publicly visible content, then reuses the same fraud model and warning rules as text analysis.</p>
+                <ul class="url-tips">
+                    <li><span>1</span> The public page is fetched safely and redirects are checked at every step.</li>
+                    <li><span>2</span> Job title, company, location, salary, skills and experience are extracted only if clearly present.</li>
+                    <li><span>3</span> The machine-learning model and rule-based warnings score the extracted text.</li>
+                    <li><span>4</span> A short local AI explanation is added when Ollama is available.</li>
+                </ul>
+                <div class="url-banner">&#9888; A low score is not proof that a job is genuine, and a high score is not proof of fraud. Always verify through official channels.</div>
+            </section>
+        </div>
+
+        {% if result %}
+        {% set is_suspicious = 'suspicious' in (result.result or '')|lower %}
+        <section class="section-heading reveal">
+            <div>
+                <h2>{% if result.viewing %}Saved Job URL Analysis{% else %}Job URL Analysis Results{% endif %}</h2>
+                <p>Machine-learning risk analysis of the extracted job posting.</p>
+            </div>
+        </section>
+
+        <section class="card result-card reveal">
+            <div class="result-header">
+                <div>
+                    <span class="result-label">PREDICTION RESULT</span>
+                    <h2>{{ result.result }}</h2>
+                </div>
+                <div class="risk-score">
+                    <span>{{ result.score }}%</span>
+                    <small>Model fraud-label score</small>
+                </div>
+            </div>
+            <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+                <span class="cv-status {{ cat_classes.get(category, 'v-unable') }}">{{ category }} model risk</span>
+                {% if result.source_domain %}<span class="url-score-pill">{{ result.source_domain }}</span>{% endif %}
+                {% if result.source == 'manual_fallback' %}<span class="url-score-pill">Manual text</span>{% endif %}
+                {% if result.viewing %}<span class="url-score-pill">Saved record</span>{% endif %}
+            </div>
+            <div class="notice"><strong>Important:</strong> This score is a model prediction, not proof that a job is fraudulent or genuine. Always verify the opportunity independently.</div>
+            {% if result.manual_notice %}
+            <div class="manual-banner" role="note"><strong>Manual input:</strong> {{ result.manual_notice }}</div>
+            {% endif %}
+            <div class="metrics-grid">
+                <div class="metric">
+                    <div class="metric-label">Fraud risk score</div>
+                    <div class="metric-value">{{ result.score }}<small>%</small></div>
+                    <div class="metric-sub">Probability-like score from the fraud-label model.</div>
+                </div>
+                <div class="metric">
+                    <div class="metric-label">Risk category</div>
+                    <div class="metric-value">{{ category }}</div>
+                    <div class="metric-sub">Band based on the model score, not a verdict.</div>
+                </div>
+                <div class="metric">
+                    <div class="metric-label">Warning indicators</div>
+                    <div class="metric-value">{{ result.warnings|length }}</div>
+                    <div class="metric-sub">Rule-based warning signs matched in the text.</div>
+                </div>
+            </div>
+        </section>
+
+        <section class="card reveal">
+            <div class="card-heading">
+                <div>
+                    <h2><span class="ai-head-icon">&#10022;</span> AI Explanation</h2>
+                    <p>Short plain-English summary from the local Ollama model.</p>
+                </div>
+                <span class="ai-badge">POWERED BY OLLAMA</span>
+            </div>
+            {% if result.explanation %}
+            <div class="ai-response">
+                <p>{{ result.explanation }}</p>
+            </div>
+            {% else %}
+            <p class="url-empty">No AI explanation is available for this record.</p>
+            {% endif %}
+        </section>
+
+        <section class="card reveal">
+            <div class="card-heading">
+                <div>
+                    <h2>&#9888; Suspicious Indicators</h2>
+                    <p>Potential warning signs identified by the basic rules.</p>
+                </div>
+            </div>
+            {% if result.warnings %}
+            <ul class="warning-list">
+                {% for warning in result.warnings %}<li><span>&#9888;</span> {{ warning }}</li>{% endfor %}
+            </ul>
+            {% else %}
+            <p class="empty">No indicators matched the basic warning rules. This does not guarantee the job is safe.</p>
+            {% endif %}
+        </section>
+
+        <section class="card reveal">
+            <div class="card-heading">
+                <div>
+                    <h2>&#10003; Positive or Reassuring Signals</h2>
+                    <p>Simple facts observed on the page. These are not proof of legitimacy.</p>
+                </div>
+            </div>
+            {% if result.positives %}
+            <ul class="pos-list">
+                {% for positive in result.positives %}<li><span>&#10003;</span> {{ positive }}</li>{% endfor %}
+            </ul>
+            {% else %}
+            <p class="url-empty">No positive signals were noted for this posting.</p>
+            {% endif %}
+        </section>
+
+        <section class="card reveal">
+            <div class="card-heading">
+                <div>
+                    <h2>&#128737; Safety Recommendations</h2>
+                    <p>Practical steps before you apply.</p>
+                </div>
+            </div>
+            <ul class="checklist">
+                {% for item in result.recommendations %}<li><label><input type="checkbox"> {{ item }}</label></li>{% endfor %}
+            </ul>
+        </section>
+
+        <section class="card reveal">
+            <div class="card-heading">
+                <div>
+                    <h2>&#128203; Extracted Job Information</h2>
+                    <p>Only details clearly present in the analyzed job content are shown. Missing values display as "{{ not_available }}".</p>
+                </div>
+            </div>
+
+            <details class="url-details" open>
+                <summary>Key job fields</summary>
+                <div class="url-fields">
+                    <div class="url-field-box">
+                        <h4>Job title</h4>
+                        <div class="value {% if not result.job_title %}is-missing{% endif %}">{{ result.job_title or not_available }}</div>
+                    </div>
+                    <div class="url-field-box">
+                        <h4>Company name</h4>
+                        <div class="value {% if not result.company_name %}is-missing{% endif %}">{{ result.company_name or not_available }}</div>
+                    </div>
+                    <div class="url-field-box">
+                        <h4>Job location</h4>
+                        <div class="value {% if not result.job_location %}is-missing{% endif %}">{{ result.job_location or not_available }}</div>
+                    </div>
+                    <div class="url-field-box">
+                        <h4>Salary information</h4>
+                        <div class="value {% if not result.salary %}is-missing{% endif %}">{{ result.salary or not_available }}</div>
+                    </div>
+                    <div class="url-field-box">
+                        <h4>Experience requirements</h4>
+                        <div class="value {% if not result.experience %}is-missing{% endif %}">{{ result.experience or not_available }}</div>
+                    </div>
+                    <div class="url-field-box">
+                        <h4>Application information</h4>
+                        <div class="value {% if not result.application_info %}is-missing{% endif %}">
+                            {% if result.application_info and ('http://' in result.application_info or 'https://' in result.application_info) %}
+                                {% set apply_href = result.application_info if result.application_info.startswith('http') else ('https://' ~ result.application_info) %}
+                                <a href="{{ apply_href }}" target="_blank" rel="noopener noreferrer nofollow">{{ result.application_info }}</a>
+                            {% else %}
+                                {{ result.application_info or not_available }}
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div class="url-field-box" style="grid-column:1 / -1;">
+                        <h4>Required skills</h4>
+                        {% if result.skills %}
+                        <div class="skill-chips">
+                            {% for skill in result.skills %}<span class="skill-chip">{{ skill }}</span>{% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="value is-missing">{{ not_available }}</div>
+                        {% endif %}
+                    </div>
+                </div>
+            </details>
+
+            <details class="url-details">
+                <summary>Full extracted job description</summary>
+                {% if result.job_description %}
+                <div class="url-description">{{ result.job_description }}</div>
+                {% else %}
+                <p class="url-empty" style="padding-bottom:16px;">{{ not_available }}</p>
+                {% endif %}
+            </details>
+
+            <div class="evidence-box">
+                <h4>Evidence &amp; source</h4>
+                {% if result.source == 'manual_fallback' %}
+                <div class="evidence-row"><strong>Source:</strong> Information provided manually by the user ? original website not independently verified.</div>
+                <div class="evidence-row"><strong>Original URL:</strong> {{ not_available }}</div>
+                <div class="evidence-row"><strong>Resolved page URL:</strong> {{ not_available }}</div>
+                <div class="evidence-row" style="margin-bottom:0;color:var(--muted);">Manual text was analyzed as provided. Missing fields are shown as {{ not_available }} only when the information was not clearly present.</div>
+                {% else %}
+                <div class="evidence-row"><strong>Original URL:</strong>
+                    {% if result.job_url and (result.job_url.startswith('http://') or result.job_url.startswith('https://')) %}
+                        <a href="{{ result.job_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ result.job_url }}</a>
+                    {% elif result.job_url %}{{ result.job_url }}
+                    {% else %}{{ not_available }}{% endif %}
+                </div>
+                <div class="evidence-row"><strong>Resolved page URL:</strong>
+                    {% if result.final_url and (result.final_url.startswith('http://') or result.final_url.startswith('https://')) %}
+                        <a href="{{ result.final_url }}" target="_blank" rel="noopener noreferrer nofollow">{{ result.final_url }}</a>
+                    {% elif result.final_url %}{{ result.final_url }}
+                    {% else %}{{ not_available }}{% endif %}
+                </div>
+                <div class="evidence-row"><strong>Source domain:</strong> {{ result.source_domain or not_available }}</div>
+                {% if result.fetched_at %}<div class="evidence-row"><strong>Fetched / saved:</strong> {{ result.fetched_at }}</div>{% endif %}
+                {% if result.truncated %}<div class="evidence-row"><strong>Note:</strong> The page was large, so only the first part was read.</div>{% endif %}
+                <div class="evidence-row" style="margin-bottom:0;color:var(--muted);">Extracted text comes from a public page and is not independently verified.</div>
+                {% endif %}
+            </div>
+        </section>
+        {% endif %}
+
+        <section class="section-heading reveal" id="history">
+            <div>
+                <h2>Job URL Analysis History</h2>
+                <p>Your previous job-link checks. Only you can see these records.</p>
+            </div>
+        </section>
+
+        <section class="card reveal">
+            {% if history %}
+            <div class="url-history">
+                {% for item in history %}
+                <div class="url-history-row">
+                    <div class="h-main">
+                        <strong>{{ item.job_title or item.company_name or 'Saved job link' }}</strong>
+                        <small>
+                            {% if item.company_name %}{{ item.company_name }} &middot; {% endif %}
+                            {% if item.created_at %}{{ item.created_at.strftime('%Y-%m-%d %H:%M') }}{% endif %}
+                        </small>
+                    </div>
+                    <div class="h-act">
+                        <span class="url-score-pill">{{ item.score }}% &middot; {{ item.risk_category or 'Risk' }}</span>
+                        {% if item.source == 'manual_fallback' %}<span class="url-score-pill">Manual</span>{% endif %}
+                        <a class="url-link" href="{{ url_for('job_url_analysis_record', record_id=item.id) }}">View</a>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p class="url-empty">No job URL analyses yet. Paste a public job link above to create your first record.</p>
+            {% endif %}
+        </section>
+
+        <footer class="dashboard-footer reveal">
+            <div>
+                <strong>&#128737; JobShield AI</strong>
+                <p>Intelligent Job Risk Analysis and Verification Assistant</p>
+            </div>
+            <span>Student Research Prototype | 2026</span>
+        </footer>
+    </main>
+</div>
+
+<script>
+    (function () {
+        var form = document.getElementById('job-url-form');
+        var loading = document.getElementById('url-loading');
+        var button = document.getElementById('analyze-btn');
+        if (form && loading && button) {
+            form.addEventListener('submit', function () {
+                var input = document.getElementById('job_url');
+                if (input && !input.value.trim()) return;
+                loading.hidden = false;
+                button.disabled = true;
+                button.setAttribute('aria-busy', 'true');
+                button.textContent = 'Analyzing\u2026';
+            });
+        }
+
+        var manualForm = document.getElementById('manual-job-form');
+        var manualLoading = document.getElementById('manual-loading');
+        var manualButton = document.getElementById('manual-analyze-btn');
+        if (manualForm && manualLoading && manualButton) {
+            manualForm.addEventListener('submit', function () {
+                var input = document.getElementById('job_description_manual');
+                if (input && !input.value.trim()) return;
+                manualLoading.hidden = false;
+                manualButton.disabled = true;
+                manualButton.setAttribute('aria-busy', 'true');
+                manualButton.textContent = 'Analyzing\u2026';
+            });
+        }
+
+        var revealEls = document.querySelectorAll('.reveal');
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) {
+            var io = new IntersectionObserver(function (entries) {
+                entries.forEach(function (e) {
+                    if (e.isIntersecting) {
+                        e.target.classList.add('visible');
+                        io.unobserve(e.target);
+                    }
+                });
+            }, { threshold: 0.12 });
+            revealEls.forEach(function (el) { io.observe(el); });
+        } else {
+            revealEls.forEach(function (el) { el.classList.add('visible'); });
+        }
+    })();
+</script>
+</body>
+</html>

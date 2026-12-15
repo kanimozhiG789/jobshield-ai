@@ -229,15 +229,72 @@ def _is_placeholder_phone(phone):
     if not phone:
         return True
 
-    digits = re.sub(r"\D", "", str(phone))
+    raw = str(phone).strip()
+    digits = re.sub(r"\D", "", raw)
 
-    if len(digits) < 7:
+    # Reject too-short/too-long digit sequences (not a plausible public phone number).
+    if len(digits) < 7 or len(digits) > 15:
         return True
 
+    # Common placeholder/test numbers.
     if re.fullmatch(r"1?\d{3}555\d{4}", digits):
         return True
+    if len(set(digits)) == 1:
+        return True
 
+    # Reject malformed separators/patterns like "3479349-7421" (single long block split oddly)
+    # or numbers with too few separator groups for their length.
+    if re.search(r"[A-Za-z]", raw):
+        return True
+    # Disallow runs that look like IDs: 7+ digits, separator, 4 digits with no area grouping.
+    if re.fullmatch(r"\d{6,8}[-.\s]\d{3,5}", raw):
+        # Could be a local extension-like fragment; only accept if formatted as a normal grouped number.
+        parts = re.split(r"[-.\s]+", raw)
+        if len(parts) == 2 and len(parts[0]) >= 6 and len(parts[1]) <= 4:
+            return True
+    # Require at least one plausible grouping cue for long numbers (space, parens, dash, or leading +).
+    if len(digits) >= 10 and not (raw.startswith("+") or "(" in raw or re.search(r"[\s.\-]", raw)):
+        return True
+    # Reject strings containing long digit runs broken into an implausible pattern.
+    groups = [g for g in re.split(r"\D+", raw) if g]
+    if len(groups) == 1 and len(digits) > 10:
+        return True
+    if any(len(g) > 5 for g in groups[:-1]) and len(groups) <= 2 and len(digits) >= 10:
+        # e.g. 3479349-7421
+        return True
     return False
+
+
+def _is_plausible_public_phone(phone, context=""):
+    if _is_placeholder_phone(phone):
+        return False
+    raw = str(phone).strip()
+    digits = re.sub(r"\D", "", raw)
+    ctx = str(context or "").lower()
+
+    # Must have realistic length.
+    if len(digits) < 10 or len(digits) > 15:
+        return False
+
+    # If context suggests it's not a contact number, reject.
+    bad_context = ("fax", "invoice", "order", "tracking", "sku", "item", "id ", " ref", "reference", "account", "zip")
+    if any(marker in ctx for marker in bad_context):
+        # allow explicit phone/fax labels? fax is not a company contact number we should present as phone.
+        if "fax" in ctx or not any(k in ctx for k in ("phone", "tel", "call", "contact", "support")):
+            return False
+
+    # Prefer numbers with country code or standard grouping.
+    has_plus = raw.startswith("+")
+    groups = [g for g in re.split(r"\D+", raw) if g]
+    looks_grouped = has_plus or "(" in raw or len(groups) >= 3 or (len(groups) == 2 and 2 <= len(groups[-1]) <= 4 and 3 <= len(groups[0]) <= 4)
+    if not looks_grouped:
+        # allow plain 10/11 digit NANP-like with spaces/dashes already filtered above
+        return False
+
+    # Avoid obvious year/ID-like values in context.
+    if re.search(r"\b(19|20)\d{2}\b", raw):
+        return False
+    return True
 
 
 def _domain_matches_name(domain, company_name):
@@ -363,11 +420,38 @@ def _extract_office_type(text, address=None):
     hay = f"{text or ''} {address or ''}".lower()
     if "registered office" in hay:
         return "Registered Office"
+    if "corporate office" in hay:
+        return "Corporate Office"
     if "corporate headquarters" in hay or "headquarters" in hay:
         return "Corporate Headquarters"
     if "head office" in hay:
         return "Head Office"
+    if "principal office" in hay:
+        return "Principal Office"
     return "Office"
+
+
+def _classify_source_type(url, title=None):
+    try:
+        parts = urlsplit(normalize_url(url))
+    except Exception:
+        return "unknown_public_source"
+    host = (parts.hostname or "").lower()
+    path = (parts.path or "/").lower()
+    hay = f"{host} {path} {(title or '').lower()}"
+    if "annual" in hay and ("report" in hay or "return" in hay or "10-k" in hay or "20-f" in hay):
+        return "annual_report"
+    if any(x in hay for x in ("/investor", "investor-relations", "investors." , "ir.")):
+        return "investor_relations"
+    if any(x in hay for x in ("sec.gov", "/filing", "companies house", "registrar", "mca.gov", "regulatory", "exchange")):
+        return "regulatory_filing"
+    if "/contact" in hay:
+        return "contact_page"
+    if "/about" in hay:
+        return "about_page"
+    if host.endswith(('.gov', '.gov.uk', '.gov.in')):
+        return "regulatory_filing"
+    return "public_web_source"
 
 
 def _collect_location_items(result):
@@ -394,6 +478,9 @@ def _collect_location_items(result):
             "structured": "structured" in origin,
             "has_source": safe_source is not None,
             "office_type": item.get("office_type") or _extract_office_type(evidence_text, value),
+            "evidence_text": (str(evidence_text).strip()[:300] if evidence_text else None),
+            "evidence_origin": item.get("origin"),
+            "verification": item.get("verification", "unverified"),
         })
 
     # Legacy fallback: only when supported by address evidence in checks.
@@ -460,14 +547,20 @@ def build_location_reference(result):
     for item in items:
         maps_url = build_google_maps_search_url(item["value"])
         preview_url = build_google_maps_preview_url(item["value"])
-        locations.append({
+        location = {
             "address": item["value"],
             "source": item["source"],
             "office_type": item.get("office_type") or "Office",
             "maps_url": maps_url,
             "preview_url": preview_url,
             "evidence_backed": True,
-        })
+            "verification": item.get("verification", "unverified"),
+        }
+        if item.get("evidence_text"):
+            location["evidence_text"] = item.get("evidence_text")
+        if item.get("evidence_origin"):
+            location["evidence_origin"] = item.get("evidence_origin")
+        locations.append(location)
 
     primary = locations[0]
     return {
@@ -521,14 +614,34 @@ def parse_page(page_data_or_html, source_url=None):
         )
     ))
 
-    phones = list(dict.fromkeys(
-        phone
-        for phone in re.findall(
-            r"\+?[\d][\d\s().-]{7,}\d",
-            text
-        )
-        if not _is_placeholder_phone(phone)
-    ))
+    # Extract phones with nearby context; reject malformed/ID-like numbers and avoid
+    # treating careers-page fragments as official corporate contact numbers.
+    phones_raw = []
+    for m in re.finditer(r"(?<!\w)(\+?[\d][\d\s().-]{7,}\d)(?!\w)", text):
+        candidate = m.group(1).strip()
+        start = max(0, m.start() - 40)
+        end = min(len(text), m.end() + 40)
+        context = text[start:end]
+        if _is_plausible_public_phone(candidate, context=context):
+            phones_raw.append(candidate)
+    phones = list(dict.fromkeys(phones_raw))
+
+    source_is_careers = _looks_like_careers(source_url or "")
+    # Careers pages are not treated as official corporate contact sources automatically.
+    # Keep only explicitly labeled contact numbers if any were found there.
+    if source_is_careers:
+        filtered = []
+        for m in re.finditer(r"(?<!\w)(\+?[\d][\d\s().-]{7,}\d)(?!\w)", text):
+            candidate = m.group(1).strip()
+            if candidate not in phones:
+                continue
+            start = max(0, m.start() - 80)
+            end = min(len(text), m.end() + 80)
+            context = text[start:end].lower()
+            label_match = re.search(r"\b(phone|tel|telephone|contact|support|call us)\b\s*[:\-]?", context)
+            if label_match:
+                filtered.append(candidate)
+        phones = list(dict.fromkeys(filtered))
 
     jsonld = _extract_jsonld(soup)
 
@@ -558,7 +671,7 @@ def parse_page(page_data_or_html, source_url=None):
     # Extract labeled office addresses from visible text (same-page evidence only).
     text_lines = [ln.strip() for ln in re.split(r"[\n\r]+", soup.get_text("\n", strip=True)) if ln.strip()]
     for line in text_lines:
-        m = re.search(r"\b(Registered Office|Corporate Headquarters|Head Office|Headquarters)\b\s*[:\-]\s*(.+)", line, re.I)
+        m = re.search(r"\b(Registered Office|Corporate Office|Corporate Headquarters|Head Office|Headquarters)\b\s*[:\-]\s*(.+)", line, re.I)
         if not m:
             continue
         addr = m.group(2).strip()
@@ -598,6 +711,7 @@ def parse_page(page_data_or_html, source_url=None):
                 "value": phone,
                 "sources": [source_url] if source_url else [],
                 "verification": "unverified",
+                **({"note": "Careers page number; not treated as official corporate contact."} if _looks_like_careers(source_url or "") else {}),
             }
             for phone in phones
         ],
@@ -776,6 +890,369 @@ def _careers_fallback_urls(url):
     ]
 
 
+def _trusted_address_source_urls(base_url, page_data=None, independent_evidence=None, limit=6):
+    # Return safe same-domain trusted URLs for address discovery (investor/contact/about/annual report).
+    try:
+        base = validate_public_url(normalize_url(base_url))
+    except Exception:
+        return []
+    parts = urlsplit(base)
+    domain = registrable_domain(base)
+    scheme = parts.scheme or "https"
+    candidates = [
+        f"{scheme}://{parts.hostname}/contact",
+        f"{scheme}://{parts.hostname}/contact-us",
+        f"{scheme}://{parts.hostname}/about",
+        f"{scheme}://{parts.hostname}/about-us",
+        f"{scheme}://{parts.hostname}/investors",
+        f"{scheme}://{parts.hostname}/investor-relations",
+        f"{scheme}://{parts.hostname}/investors/faqs",
+        f"{scheme}://{parts.hostname}/investors/faq",
+        f"{scheme}://{domain}/contact",
+        f"{scheme}://{domain}/investors",
+    ]
+
+    def _is_trusted_address_path(url):
+        try:
+            p = urlsplit(url)
+        except Exception:
+            return False
+        host = (p.hostname or "").lower()
+        path = (p.path or "/").lower()
+        if registrable_domain(host) != domain:
+            return False
+        trusted_markers = (
+            "/investor", "/annual-report", "/annual_report", "/annualreport",
+            "/financial", "/corporate-governance", "/governance",
+            "/contact", "/about", "/faq",
+        )
+        return any(m in path for m in trusted_markers) or path in ("", "/")
+
+    # Discover links from an already-fetched page (same-domain only).
+    if isinstance(page_data, dict):
+        html = page_data.get("html", b"")
+        if isinstance(html, bytes):
+            html = html.decode("utf-8", errors="replace")
+        try:
+            soup = BeautifulSoup(html, "html.parser")
+            base_page_url = page_data.get("url") or base
+            for a in soup.find_all("a", href=True):
+                href = urljoin(base_page_url, a.get("href", ""))
+                label = (a.get_text(" ", strip=True) or "").lower()
+                href_lower = href.lower()
+                if any(k in href_lower for k in ("investor", "annual-report", "annual_report", "contact", "about", "faq", "governance")) \
+                   or any(k in label for k in ("investor", "annual report", "contact", "about", "faq", "governance")):
+                    candidates.append(href)
+        except Exception:
+            pass
+
+    # Use grounding metadata source URLs only when they are same-domain trusted pages.
+    if isinstance(independent_evidence, dict):
+        for chunk in ((independent_evidence.get("grounding_metadata") or {}).get("grounding_chunks") or []):
+            uri = chunk.get("uri") if isinstance(chunk, dict) else None
+            if isinstance(uri, str) and uri.strip():
+                candidates.append(uri)
+        for m in independent_evidence.get("matches") or []:
+            if not isinstance(m, dict):
+                continue
+            uri = m.get("url")
+            origin = ((m.get("source_metadata") or {}).get("origin") if isinstance(m.get("source_metadata"), dict) else None)
+            # Only accept actual grounding chunk sources, not AI summary text.
+            if origin == "google_search_grounding_chunk" and isinstance(uri, str) and uri.strip():
+                candidates.append(uri)
+
+    out = []
+    seen = set()
+    for url in candidates:
+        try:
+            safe = validate_public_url(normalize_url(url))
+        except Exception:
+            continue
+        if not _is_trusted_address_path(safe):
+            continue
+        key = safe.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(safe)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _company_identity_confidence(company_name, url, info, title=None):
+    matched, matched_names, conflicts = _identity_match(company_name, url, info or {})
+    title = title or ((info or {}).get("title") or "")
+    title_norm = _normalize_name(title)
+    company_norm = _normalize_name(company_name)
+    strong_title = bool(company_norm and title_norm and (company_norm in title_norm or title_norm in company_norm))
+    if matched and (strong_title or len(matched_names) >= 1):
+        conf = "medium"
+        if strong_title:
+            conf = "high"
+        return True, conf, matched_names, conflicts
+    if matched:
+        return True, "medium", matched_names, conflicts
+    if conflicts and not matched:
+        return False, "low", matched_names, conflicts
+    return False, "low", matched_names, conflicts
+
+
+def _is_trusted_external_address_source(url):
+    try:
+        safe = validate_public_url(normalize_url(url))
+    except Exception:
+        return False
+    parts = urlsplit(safe)
+    host = (parts.hostname or "").lower()
+    path = (parts.path or "/").lower()
+    hay = f"{host} {path}"
+    # Trusted public document/source patterns (not anti-bot bypass; normal fetch only).
+    if host.endswith(('.gov', '.gov.uk', '.gov.in')):
+        return True
+    trusted_hosts = ("sec.gov", "data.sec.gov", "www.sec.gov", "companieshouse.gov.uk", "find-and-update.company-information.service.gov.uk")
+    if host in trusted_hosts or any(host.endswith('.' + h) for h in trusted_hosts):
+        return True
+    markers = (
+        "annual-report", "annual_report", "annualreport", "annual-return", "annual_return",
+        "investor", "financial", "regulatory", "filing", "governance", "contact", "annual-report", "annual report",
+        "form-10-k", "10-k", "20-f",
+    )
+    return any(m in hay for m in markers)
+
+
+def _discover_address_evidence(company_name, base_url, fetch_func, timeout=None, existing_page_data=None, independent_evidence=None, max_pages=4):
+    # Fetch trusted same-domain public pages for address evidence. Returns (contact_details, sources).
+    found_details = {"emails": [], "phones": [], "addresses": []}
+    found_sources = []
+    source_urls = []
+    checked = 0
+    for url in _trusted_address_source_urls(base_url, page_data=existing_page_data, independent_evidence=independent_evidence, limit=max_pages + 2):
+        if checked >= max_pages:
+            break
+        page, err = _safe_fetch(fetch_func, url, timeout=timeout)
+        checked += 1
+        if err is not None or not isinstance(page, dict):
+            continue
+        info = parse_page(page)
+        if page.get("status_code") == 200 and _is_blocked_or_challenge_page(info, page):
+            continue
+        page_url = page.get("url") or url
+        # Only accept same-domain evidence.
+        try:
+            if registrable_domain(page_url) != registrable_domain(base_url):
+                continue
+        except Exception:
+            continue
+        matched, _names, conflicts = _identity_match(company_name, page_url, info)
+        page_addresses = (info.get("contact_details") or {}).get("addresses") or []
+        has_address = any(not _is_placeholder_address(a.get("value")) for a in page_addresses if isinstance(a, dict))
+        # Require some company-name support or clearly labeled office address on same-domain trusted page.
+        if not (has_address and (matched or not conflicts)):
+            # still allow labeled office addresses from same-domain trusted page with no name conflict
+            labeled = [a for a in page_addresses if isinstance(a, dict) and a.get("office_type")]
+            if not (labeled and not conflicts):
+                continue
+        # annotate addresses with source type / identity confidence for evidence records
+        is_match, conf, matched_names, _conflicts = _company_identity_confidence(company_name, page_url, info, title=info.get("title"))
+        enriched = {"emails": (info.get("contact_details") or {}).get("emails") or [], "phones": (info.get("contact_details") or {}).get("phones") or [], "addresses": []}
+        for a in page_addresses:
+            if not isinstance(a, dict):
+                continue
+            aa = dict(a)
+            aa.setdefault("source_type", _classify_source_type(page_url, title=info.get("title")))
+            aa.setdefault("company_identity_match", bool(is_match))
+            aa.setdefault("company_identity_confidence", conf if is_match else "low")
+            aa.setdefault("verification", "unverified")
+            if matched_names:
+                aa.setdefault("matched_company_names", matched_names[:3])
+            enriched["addresses"].append(aa)
+        _merge_contact_details(found_details, enriched)
+        _add_source(found_sources, source_urls, _classify_source_url(page_url), page_url, accessible=True, note="Trusted public page used for address evidence.")
+    return found_details, found_sources
+
+
+def _external_address_candidates_from_grounding(independent_evidence):
+    # Collect candidate URLs from actual source URLs only (grounding chunks or configured provider matches), not AI text/snippets.
+    out = []
+    seen = set()
+    if not isinstance(independent_evidence, dict):
+        return out
+    chunks = ((independent_evidence.get("grounding_metadata") or {}).get("grounding_chunks") or [])
+    for chunk in chunks:
+        if not isinstance(chunk, dict):
+            continue
+        uri = chunk.get("uri")
+        title = chunk.get("title")
+        if not isinstance(uri, str) or not uri.strip():
+            continue
+        safe = _is_safe_source_url(uri)
+        if not safe or safe in seen:
+            continue
+        if not _is_trusted_external_address_source(safe):
+            continue
+        seen.add(safe)
+        out.append({"url": safe, "title": title or "", "origin": "google_grounding_chunk"})
+    for m in independent_evidence.get("matches") or []:
+        if not isinstance(m, dict):
+            continue
+        origin = ((m.get("source_metadata") or {}).get("origin") if isinstance(m.get("source_metadata"), dict) else None)
+        uri = m.get("url")
+        if not isinstance(uri, str) or not uri.strip():
+            continue
+        # Validate before trusting/fetching. Unsafe URLs are ignored (SSRF-safe).
+        try:
+            safe = validate_public_url(normalize_url(uri))
+        except Exception:
+            continue
+        if safe in seen or not _is_trusted_external_address_source(safe):
+            continue
+        # Accept real grounding chunks or explicit provider source URLs; never use AI summary/snippet as evidence.
+        if origin == "google_search_grounding_chunk" or (origin is None and m.get("evidence_category") == "third_party_reference" and independent_evidence.get("provider") == "generic_json"):
+            seen.add(safe)
+            out.append({"url": safe, "title": m.get("title") or "", "origin": origin or "provider_source_url"})
+    return out
+
+
+def _discover_external_address_evidence(company_name, submitted_url, fetch_func, timeout=None, independent_evidence=None, max_pages=3):
+    # Fetch trusted external public sources for address evidence when main site is inaccessible.
+    # Uses only real fetched pages; no LLM-inferred addresses.
+    found_details = {"emails": [], "phones": [], "addresses": []}
+    found_sources = []
+    source_urls = []
+    checked = 0
+    submitted_domain = None
+    if submitted_url:
+        try:
+            submitted_domain = registrable_domain(submitted_url)
+        except Exception:
+            submitted_domain = None
+    for cand in _external_address_candidates_from_grounding(independent_evidence):
+        if checked >= max_pages:
+            break
+        url = cand.get("url")
+        # SSRF/URL safety before fetch.
+        try:
+            safe_fetch_url = validate_public_url(normalize_url(url))
+        except Exception:
+            continue
+        if not _is_trusted_external_address_source(safe_fetch_url):
+            continue
+        page, err = _safe_fetch(fetch_func, safe_fetch_url, timeout=timeout)
+        checked += 1
+        if err is not None or not isinstance(page, dict):
+            continue
+        info = parse_page(page)
+        if page.get("status_code") == 200 and _is_blocked_or_challenge_page(info, page):
+            continue
+        page_url = page.get("url") or safe_fetch_url
+        safe_page_url = _is_safe_source_url(page_url)
+        if not safe_page_url:
+            continue
+        # External-only for this path (same-domain is handled by existing fallback).
+        try:
+            if submitted_domain and registrable_domain(safe_page_url) == submitted_domain:
+                continue
+        except Exception:
+            pass
+        if not _is_trusted_external_address_source(safe_page_url):
+            continue
+        # Enforce URL safety again at fetch boundary (defense in depth / SSRF).
+        try:
+            safe_page_url = validate_public_url(safe_page_url)
+        except Exception:
+            continue
+        matched, confidence, matched_names, conflicts = _company_identity_confidence(company_name, safe_page_url, info, title=cand.get("title") or info.get("title"))
+        page_addresses = (info.get("contact_details") or {}).get("addresses") or []
+        accepted = []
+        for item in page_addresses:
+            if not isinstance(item, dict):
+                continue
+            value = item.get("value")
+            if _is_placeholder_address(value):
+                continue
+            office_type = item.get("office_type") or _extract_office_type(item.get("evidence_text") or "", value)
+            evidence_text = str(item.get("evidence_text") or "").strip()
+            # Require company identity match and either labeled office type or explicit evidence text.
+            if not matched:
+                continue
+            if confidence not in ("medium", "high"):
+                continue
+            if not (office_type in ("Registered Office", "Corporate Office", "Corporate Headquarters", "Head Office", "Principal Office") or evidence_text):
+                continue
+            accepted.append({
+                "value": " ".join(str(value).strip().split()),
+                "sources": [safe_page_url],
+                "origin": f"trusted_external_{_classify_source_type(safe_page_url, title=info.get('title'))}",
+                "office_type": office_type,
+                "evidence_text": (evidence_text[:300] if evidence_text else (info.get("title") or "")[:300]),
+                "verification": "unverified",
+                "source_type": _classify_source_type(safe_page_url, title=info.get('title')),
+                "company_identity_match": True,
+                "company_identity_confidence": confidence,
+                "matched_company_names": matched_names[:3],
+                "conflicts": conflicts[:2],
+            })
+        if not accepted:
+            continue
+        _merge_contact_details(found_details, {"addresses": accepted, "emails": [], "phones": []})
+        _add_source(found_sources, source_urls, f"Trusted external source ({_classify_source_type(safe_page_url, title=info.get('title'))})", safe_page_url, accessible=True, note="Trusted external public source used for address evidence; unverified.")
+    return found_details, found_sources
+
+
+def _classify_source_url(url, fallback=False):
+    """Classify a URL into a human-facing source label. Never labels investor URLs as careers."""
+    try:
+        parts = urlsplit(normalize_url(url))
+    except Exception:
+        return "Same-domain fallback page" if fallback else "Official website page"
+    host = (parts.hostname or "").lower()
+    path = (parts.path or "/").lower()
+
+    is_careers = (
+        host.startswith(("careers.", "jobs."))
+        or "/career" in path
+        or "/jobs" in path
+        or "/job-openings" in path
+    )
+    is_investor = ("/investor" in path) or host.startswith(("investors.", "ir."))
+    is_contact = "/contact" in path
+    is_faq = "/faq" in path
+    is_about = "/about" in path
+
+    if is_investor and is_careers:
+        # Prefer investor classification when both appear; never mislabel investor URLs as careers.
+        base = "Investor relations page"
+    elif is_investor:
+        base = "Investor relations page"
+    elif is_careers:
+        base = "Careers page"
+    elif is_contact:
+        base = "Contact page"
+    elif is_faq:
+        base = "FAQ page"
+    elif is_about:
+        base = "About page"
+    elif path in ("", "/"):
+        base = "Company homepage"
+    else:
+        base = "Official website page"
+
+    if not fallback:
+        return base
+
+    # Fallback-specific labels preserve existing careers wording where appropriate.
+    if base == "Careers page":
+        return "Careers-domain fallback"
+    if base == "Investor relations page":
+        return "Investor relations fallback page"
+    if base == "Company homepage":
+        return "Homepage fallback page"
+    if base == "Official website page":
+        return "Same-domain fallback page"
+    return f"{base} fallback"
+
+
 def _now_iso():
     return datetime.now(timezone.utc).isoformat()
 
@@ -813,14 +1290,40 @@ def _normalize_name(value):
     return " ".join(re.findall(r"[a-z0-9]+", str(value or "").lower()))
 
 
-def _extract_identity_names(info):
+def _is_generic_branding_phrase(name, company_name=None):
+    norm = _normalize_name(name)
+    if not norm:
+        return True
+    generic_phrases = {
+        "careers", "career", "jobs", "job openings", "open roles", "open positions",
+        "life at", "about us", "about", "home", "homepage", "welcome", "index", "default", "untitled",
+        "contact us", "contact", "news", "blog", "search jobs", "find jobs",
+        "privacy policy", "terms", "cookie policy", "login", "sign in"
+    }
+    if norm in generic_phrases:
+        return True
+    company_norm = _normalize_name(company_name) if company_name else ""
+    # Strip company name tokens and see if only branding words remain.
+    tokens = norm.split()
+    company_tokens = set(company_norm.split()) if company_norm else set()
+    leftover = [t for t in tokens if t not in company_tokens]
+    branding_words = {"life", "at", "careers", "career", "jobs", "job", "team", "teams", "work", "working", "join", "us", "about", "home", "welcome", "official", "site", "website", "global"}
+    if leftover and all(t in branding_words for t in leftover):
+        return True
+    if not leftover and company_norm:
+        # exact company name is not generic branding
+        return False
+    return False
+
+
+def _extract_identity_names(info, company_name=None):
     names = []
     title = (info or {}).get("title")
     generic_titles = {"home", "homepage", "welcome", "index", "default", "untitled"}
     if title:
         parts = [
             part.strip()
-            for part in __import__("re").split(r"[|:?-]", title)
+            for part in __import__("re").split(r"[|:?\-??]", title)
             if part.strip()
         ]
         # Ignore the entire title when it contains a generic page-title part.
@@ -851,6 +1354,12 @@ def _extract_identity_names(info):
         norm = _normalize_name(name)
         if not norm or norm in generic_titles or norm in seen:
             continue
+        if _is_generic_branding_phrase(name, company_name=company_name):
+            # Keep as potential match context only when it includes company token, but never as conflict candidate.
+            if company_name and any(t in norm.split() for t in _normalize_name(company_name).split()):
+                pass
+            else:
+                continue
         seen.add(norm)
         out.append(name.strip())
     return out
@@ -860,16 +1369,22 @@ def _identity_match(company_name, website_url, info):
         return False, [], []
     domain = registrable_domain(website_url)
     domain_label = domain.split(".")[0]
-    names = _extract_identity_names(info)
+    names = _extract_identity_names(info, company_name=company_name)
     matched = []
     conflicts = []
     company_norm = _normalize_name(company_name)
+    company_token_set = set(tokens)
     for name in names:
         norm = _normalize_name(name)
         name_tokens = company_core_tokens(name)
         if not name_tokens:
             continue
-        token_hit = any(t in name_tokens or t in norm for t in tokens)
+        if _is_generic_branding_phrase(name, company_name=company_name):
+            # Branding/title phrases like "Life at Microsoft" or "Careers" are not identity conflicts.
+            if any(t in company_token_set for t in name_tokens) or (company_norm and company_norm in norm):
+                matched.append(name)
+            continue
+        token_hit = any(t in company_token_set for t in name_tokens) or (company_norm and (company_norm in norm or norm in company_norm))
         domain_hit = any(t in domain_label for t in tokens)
         exactish = company_norm and (
             company_norm == norm or company_norm in norm or norm in company_norm
@@ -877,17 +1392,40 @@ def _identity_match(company_name, website_url, info):
         if token_hit or exactish:
             matched.append(name)
         elif domain_hit and not token_hit:
-            conflicts.append(name)
-        elif not token_hit and len(name_tokens) >= 1 and len(norm) >= 4:
-            if any(x in norm for x in ("inc", "llc", "ltd", "corp", "company")) or " " in norm:
+            # Same-domain page with a different but non-generic org-like name can be conflicting.
+            # Require meaningful contradictory identity evidence (org-like name), not slogans/titles.
+            has_org_signal = any(x in norm for x in ("inc", "llc", "ltd", "corp", "corporation", "company", "limited", "plc", "group"))
+            looks_like_different_brand = len(name_tokens) >= 2 or has_org_signal
+            if looks_like_different_brand and not _is_generic_branding_phrase(name, company_name=company_name):
                 conflicts.append(name)
+        elif not token_hit and len(name_tokens) >= 1 and len(norm) >= 4:
+            # Only treat as conflict when it looks like a real organization/entity name, not a slogan/branding.
+            has_org_signal = any(x in norm for x in ("inc", "llc", "ltd", "corp", "corporation", "company", "limited", "plc", "group", "bank", "university", "institute", "foundation", "technologies", "solutions", "systems", "software"))
+            generic_words = {"careers", "career", "jobs", "job", "life", "about", "contact", "home", "welcome", "team", "blog", "news", "search", "find", "join", "login", "signin", "privacy", "terms", "cookie"}
+            non_generic_tokens = [t for t in name_tokens if t not in generic_words]
+            looks_like_org_name = has_org_signal or (len(non_generic_tokens) >= 2 and len(norm) >= 6)
+            if looks_like_org_name and not _is_generic_branding_phrase(name, company_name=company_name):
+                # Avoid flagging pure slogan-like single-token leftovers
+                if non_generic_tokens:
+                    conflicts.append(name)
     # Domain alignment alone is not company identity evidence.
     if matched:
         conflicts = [
             c for c in conflicts
             if _normalize_name(c) not in {_normalize_name(m) for m in matched}
+            and not _is_generic_branding_phrase(c, company_name=company_name)
         ]
-    return bool(matched), matched[:5], conflicts[:5]
+    # Deduplicate while preserving order
+    def _dedupe(items):
+        out = []
+        seen = set()
+        for it in items:
+            k = _normalize_name(it)
+            if k and k not in seen:
+                seen.add(k)
+                out.append(it)
+        return out
+    return bool(matched), _dedupe(matched)[:5], _dedupe(conflicts)[:5]
 
 def _contact_info_from_details(contact_details):
     details = contact_details or {}
@@ -920,24 +1458,18 @@ def _merge_contact_detail_items(existing, new_items):
                 "sources": [],
                 "verification": item.get("verification", "unverified"),
             }
-            if item.get("origin"):
-                index[key]["origin"] = item.get("origin")
-            if item.get("office_type"):
-                index[key]["office_type"] = item.get("office_type")
-            if item.get("evidence_text"):
-                index[key]["evidence_text"] = item.get("evidence_text")
+            for meta_key in ("origin", "office_type", "evidence_text", "source_type", "company_identity_match", "company_identity_confidence", "matched_company_names", "conflicts"):
+                if item.get(meta_key) is not None and item.get(meta_key) != "":
+                    index[key][meta_key] = item.get(meta_key)
             existing.append(index[key])
         target = index[key]
         for src in item.get("sources") or []:
             safe = _is_safe_source_url(src)
             if safe and safe not in target.setdefault("sources", []):
                 target["sources"].append(safe)
-        if item.get("origin") and not target.get("origin"):
-            target["origin"] = item.get("origin")
-        if item.get("office_type") and not target.get("office_type"):
-            target["office_type"] = item.get("office_type")
-        if item.get("evidence_text") and not target.get("evidence_text"):
-            target["evidence_text"] = item.get("evidence_text")
+        for meta_key in ("origin", "office_type", "evidence_text", "source_type", "company_identity_match", "company_identity_confidence", "matched_company_names", "conflicts"):
+            if item.get(meta_key) is not None and item.get(meta_key) != "" and not target.get(meta_key):
+                target[meta_key] = item.get(meta_key)
     return existing
 
 
@@ -958,9 +1490,17 @@ def _add_source(sources, source_urls, label, url, accessible=None, note=None, or
         entry["accessible"] = bool(accessible)
     if note:
         entry["note"] = note
-    key = (label, safe, entry.get("accessible"), note or "")
-    if key not in {(s.get("label"), s.get("url"), s.get("accessible"), s.get("note", "")) for s in sources}:
-        sources.append(entry)
+    # Dedupe by source URL+label; avoid counting the same page multiple times.
+    for existing in sources:
+        if existing.get("url") == safe and existing.get("label") == label:
+            if existing.get("accessible") is None and accessible is not None:
+                existing["accessible"] = bool(accessible)
+            if note and not existing.get("note"):
+                existing["note"] = note
+            if safe not in source_urls:
+                source_urls.append(safe)
+            return
+    sources.append(entry)
     if safe not in source_urls:
         source_urls.append(safe)
 
@@ -1245,7 +1785,19 @@ def _independent_search_config():
     provider = str(os.environ.get("COMPANY_VERIFY_SEARCH_PROVIDER", "") or "").strip().lower()
     endpoint = str(os.environ.get("COMPANY_VERIFY_SEARCH_ENDPOINT", "") or "").strip()
     api_key = str(os.environ.get("COMPANY_VERIFY_SEARCH_API_KEY", "") or "").strip()
-    return {"provider": provider, "endpoint": endpoint, "api_key": api_key}
+    gemini_key = str(os.environ.get("GEMINI_API_KEY", "") or "").strip()
+    gemini_model = str(
+        os.environ.get("GEMINI_GROUNDING_MODEL", "") or os.environ.get("GEMINI_MODEL", "") or "gemini-2.0-flash"
+    ).strip()
+    tavily_api_key = str(os.environ.get("TAVILY_API_KEY", "") or "").strip()
+    return {
+        "provider": provider,
+        "endpoint": endpoint,
+        "api_key": api_key,
+        "gemini_api_key": gemini_key,
+        "gemini_model": gemini_model,
+        "tavily_api_key": tavily_api_key,
+    }
 
 
 def _normalize_independent_matches(payload):
@@ -1263,38 +1815,625 @@ def _normalize_independent_matches(payload):
             continue
         title = str(item.get("title") or item.get("name") or "").strip()
         url = str(item.get("url") or item.get("link") or "").strip()
-        snippet = str(item.get("snippet") or item.get("description") or "").strip()
+        # SearXNG uses "content"; generic providers may use snippet/description.
+        snippet = str(item.get("snippet") or item.get("description") or item.get("content") or "").strip()
         if not (title or url or snippet):
             continue
         safe_url = _is_safe_source_url(url) if url else None
+        default_note = "Third-party search reference only; unverified and not proof of company identity or location."
+        note = item.get("note") if isinstance(item.get("note"), str) and item.get("note").strip() else default_note
+        # Safety: never allow a match to claim verification.
+        lowered = note.lower()
+        if "not proof" not in lowered and "unverified" not in lowered:
+            note = default_note
+        evidence_category = item.get("evidence_category") if isinstance(item.get("evidence_category"), str) else "third_party_reference"
+        if evidence_category not in ("third_party_reference", "ai_grounded_summary"):
+            evidence_category = "third_party_reference"
+        confidence = item.get("confidence") if isinstance(item.get("confidence"), str) else "low"
+        if confidence not in ("low", "very_low"):
+            confidence = "low"
         match = {
             "title": title or None,
-            "url": safe_url or (url or None),
+            "url": safe_url,
             "snippet": snippet or None,
-            "confidence": "low",
-            "evidence_category": "third_party_reference",
-            "note": "Third-party search reference only; unverified and not proof of company identity or location.",
+            "confidence": confidence,
+            "evidence_category": evidence_category,
+            "note": note,
         }
+        # Preserve discovery/validation metadata, but never upgrade to verified.
+        if isinstance(item.get("evidence_type"), str):
+            match["evidence_type"] = item.get("evidence_type")
+        if isinstance(item.get("identity_validation"), str):
+            match["identity_validation"] = item.get("identity_validation")
+        # Preserve any provider grounding metadata attached to the item.
+        for meta_key in ("grounding", "source_metadata", "search_metadata"):
+            if item.get(meta_key) is not None:
+                match[meta_key] = item.get(meta_key)
         matches.append(match)
     return matches
+
+
+def _lookup_tavily_evidence(company_name, website_url=None, cfg=None):
+    """Use Tavily Search API as a third-party reference fallback (never verified proof)."""
+    cfg = cfg or _independent_search_config()
+    api_key = (cfg.get("tavily_api_key") or os.environ.get("TAVILY_API_KEY", "") or "").strip()
+    if not api_key:
+        return {
+            "provider": "tavily",
+            "configured": False,
+            "status": "not_configured",
+            "matches": [],
+            "note": "Tavily API key not configured; no independent results were fabricated.",
+            "grounding_metadata": {},
+        }
+
+    endpoint = "https://api.tavily.com/search"
+    try:
+        safe_endpoint = validate_public_url(normalize_url(endpoint))
+    except Exception:
+        return {
+            "provider": "tavily",
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "Tavily endpoint was invalid or unsafe; no independent evidence was used.",
+            "grounding_metadata": {},
+        }
+
+    query = f'"{company_name}" official website headquarters registered office address'
+    if website_url:
+        query = f'"{company_name}" {website_url} official company address registered office headquarters'
+    payload = {
+        "query": query[:400],
+        "search_depth": "basic",
+        "max_results": 5,
+        "include_answer": False,
+        "include_raw_content": False,
+        "include_images": False,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "User-Agent": "JobShieldAI/1.0",
+    }
+
+    try:
+        resp = requests.post(safe_endpoint, json=payload, headers=headers, timeout=REQUEST_TIMEOUT, allow_redirects=False)
+    except requests.RequestException:
+        return {
+            "provider": "tavily",
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "Tavily search request failed; no independent evidence was used.",
+            "grounding_metadata": {},
+        }
+
+    status = getattr(resp, "status_code", 0)
+    if status in (401, 403, 429) or status >= 400:
+        if status in (401, 403):
+            note = "Tavily search was unavailable (authentication/permission error); no independent evidence was used."
+        elif status == 429:
+            note = "Tavily search was unavailable due to quota/rate limits; no independent evidence was used."
+        else:
+            note = f"Tavily search provider returned HTTP {status}; no independent evidence was used."
+        return {
+            "provider": "tavily",
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": note,
+            "grounding_metadata": {},
+            "error_type": "http_error",
+        }
+
+    try:
+        data = resp.json()
+    except Exception:
+        return {
+            "provider": "tavily",
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "Tavily search response was invalid JSON; no independent evidence was used.",
+            "grounding_metadata": {},
+        }
+
+    results = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(results, list):
+        return {
+            "provider": "tavily",
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "Tavily search response format was invalid; no independent evidence was used.",
+            "grounding_metadata": {},
+        }
+
+    candidates = []
+    company_tokens = set(company_core_tokens(company_name))
+    submitted_domain = None
+    if website_url:
+        try:
+            submitted_domain = registrable_domain(website_url)
+        except Exception:
+            submitted_domain = None
+    for item in results[:5]:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        url = str(item.get("url") or "").strip()
+        content = str(item.get("content") or "").strip()
+        if not (title or url or content):
+            continue
+        safe_url = _is_safe_source_url(url) if url else None
+        if not (safe_url or title or content):
+            continue
+        # Relevance/identity guard: require company-name token overlap or submitted-domain relation.
+        hay = " ".join([title.lower(), content.lower(), (safe_url or "").lower()])
+        domain_match = False
+        if safe_url and submitted_domain:
+            try:
+                domain_match = registrable_domain(safe_url) == submitted_domain
+            except Exception:
+                domain_match = False
+        name_match = any(t in hay for t in company_tokens) if company_tokens else False
+        if not (name_match or domain_match):
+            continue
+        # Classify as search discovery / third-party reference only. Not verified identity evidence.
+        source_type = _classify_source_type(safe_url, title=title) if safe_url else "public_web_source"
+        candidates.append({
+            "title": title or None,
+            "url": safe_url,
+            "snippet": content[:1000] if content else None,
+            "confidence": "low",
+            "evidence_category": "third_party_reference",
+            "evidence_type": "search_discovery",
+            "identity_validation": "unvalidated_third_party_reference",
+            "note": "Tavily search discovery reference only; unverified and not proof of company identity or address.",
+            "source_metadata": {"origin": "tavily_search_result", "source_type": source_type, "name_match": name_match, "domain_match": domain_match},
+        })
+
+    matches = _normalize_independent_matches(candidates)
+    status_out = "found" if matches else "unavailable"
+    return {
+        "provider": "tavily",
+        "configured": True,
+        "status": status_out,
+        "matches": matches,
+        "note": (
+            "Tavily returned public search references (discovery only). These were not treated as verified company identity or address evidence."
+            if status_out == "found"
+            else "Tavily search returned no relevant/usable public references."
+        ),
+        "grounding_metadata": {},
+    }
+
+
+def _extract_grounding_metadata(response):
+    # Extract serializable grounding metadata from a google-genai response.
+    metadata = {}
+    try:
+        candidates = getattr(response, "candidates", None) or []
+        if not candidates:
+            return metadata
+        gm = getattr(candidates[0], "grounding_metadata", None)
+        if gm is None:
+            return metadata
+        # web search queries
+        queries = getattr(gm, "web_search_queries", None) or getattr(gm, "webSearchQueries", None)
+        if queries:
+            metadata["web_search_queries"] = [str(q) for q in queries if str(q).strip()]
+        # grounding chunks (source URLs/titles)
+        chunks = getattr(gm, "grounding_chunks", None) or getattr(gm, "groundingChunks", None) or []
+        norm_chunks = []
+        for chunk in chunks:
+            web = getattr(chunk, "web", None)
+            if web is None and isinstance(chunk, dict):
+                web = chunk.get("web")
+            if web is None:
+                continue
+            uri = getattr(web, "uri", None) if not isinstance(web, dict) else web.get("uri")
+            title = getattr(web, "title", None) if not isinstance(web, dict) else web.get("title")
+            safe_uri = _is_safe_source_url(uri) if uri else None
+            if safe_uri or title:
+                norm_chunks.append({"uri": safe_uri, "title": str(title).strip() if title else None})
+        if norm_chunks:
+            metadata["grounding_chunks"] = norm_chunks
+        # grounding supports (segment -> chunk indexes) - keep lightweight
+        supports = getattr(gm, "grounding_supports", None) or getattr(gm, "groundingSupports", None) or []
+        norm_supports = []
+        for s in supports[:20]:
+            seg = getattr(s, "segment", None)
+            seg_text = getattr(seg, "text", None) if seg is not None else None
+            if seg_text is None and isinstance(s, dict):
+                seg_text = ((s.get("segment") or {}).get("text"))
+            indexes = getattr(s, "grounding_chunk_indices", None) or getattr(s, "groundingChunkIndices", None)
+            if indexes is None and isinstance(s, dict):
+                indexes = s.get("groundingChunkIndices") or s.get("grounding_chunk_indices")
+            if seg_text or indexes:
+                norm_supports.append({
+                    "segment_text": str(seg_text)[:300] if seg_text else None,
+                    "grounding_chunk_indices": list(indexes) if indexes else [],
+                })
+        if norm_supports:
+            metadata["grounding_supports"] = norm_supports
+        # search entry point (rendered content) may be present; keep only existence/size hint, not raw HTML
+        sep = getattr(gm, "search_entry_point", None) or getattr(gm, "searchEntryPoint", None)
+        if sep is not None:
+            rendered = getattr(sep, "rendered_content", None) if not isinstance(sep, dict) else sep.get("renderedContent")
+            if rendered:
+                metadata["search_entry_point"] = {"has_rendered_content": True}
+    except Exception:
+        return metadata if isinstance(metadata, dict) else {}
+    return metadata
+
+
+def _gemini_grounding_lookup(company_name, website_url=None, cfg=None):
+    """Use Gemini with Google Search grounding to gather public references.
+
+    Returns third-party reference matches only. NEVER marks identity/address as verified.
+    """
+    cfg = cfg or _independent_search_config()
+    api_key = cfg.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY", "")
+    model_name = cfg.get("gemini_model") or "gemini-2.0-flash"
+    if not api_key:
+        return {
+            "provider": "gemini_grounding",
+            "configured": False,
+            "status": "not_configured",
+            "matches": [],
+            "note": "Gemini API key not configured; no independent results were fabricated.",
+            "grounding_metadata": {},
+        }
+    try:
+        from google import genai
+        from google.genai import types
+    except Exception:
+        return {
+            "provider": "gemini_grounding",
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "google-genai package is unavailable; no independent evidence was used.",
+            "grounding_metadata": {},
+        }
+
+    query_target = f"Company name: {company_name}"
+    if website_url:
+        query_target += f"\nSubmitted website: {website_url}"
+    prompt = (
+        "Find public web references about this company. "
+        "Return factual findings only from public sources. "
+        "Focus on: official website URL, company name as shown publicly, "
+        "public office/address/location references, and careers page URL if visible. "
+        "Do not guess. Do not claim verification. If unknown, say unknown.\n\n"
+        f"{query_target}\n\n"
+        "Respond in plain text with short labeled lines: "
+        "Official website: ...; Address/location reference: ...; Careers page: ...; Notes: ..."
+    )
+
+    try:
+        # Avoid repeated retries (important for 429 quota exhaustion) while keeping integration intact.
+        http_options = None
+        try:
+            http_options = types.HttpOptions(retry_options=types.HttpRetryOptions(attempts=1))
+        except Exception:
+            http_options = None
+        client = genai.Client(api_key=api_key, http_options=http_options) if http_options else genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model=model_name,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                tools=[types.Tool(google_search=types.GoogleSearch())],
+                temperature=0.1,
+            ),
+        )
+    except Exception as exc:
+        msg = str(exc) or ""
+        low = msg.lower()
+        status_code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+        is_quota = (
+            status_code == 429
+            or "resource_exhausted" in low
+            or "quota" in low
+            or "rate-limit" in low
+            or "rate limit" in low
+            or "429" in low
+        )
+        if is_quota:
+            note = (
+                "Google Search Grounding is unavailable because Gemini API quota/billing is not available right now. "
+                "Independent web references were not used. Existing website checks still apply."
+            )
+        else:
+            note = "Google Search Grounding is unavailable right now; independent web references were not used."
+        return {
+            "provider": "gemini_grounding",
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": note,
+            "grounding_metadata": {},
+            "model": model_name,
+            "error_type": type(exc).__name__,
+        }
+
+    grounding_metadata = _extract_grounding_metadata(response)
+    text = ""
+    try:
+        text = (getattr(response, "text", None) or "").strip()
+    except Exception:
+        text = ""
+
+    matches = []
+    seen_urls = set()
+    # Primary evidence: grounding chunk source URLs (actual web sources returned by grounding).
+    for chunk in (grounding_metadata.get("grounding_chunks") or []):
+        uri = chunk.get("uri")
+        safe_uri = _is_safe_source_url(uri) if uri else None
+        if not safe_uri or safe_uri in seen_urls:
+            continue
+        seen_urls.add(safe_uri)
+        matches.append({
+            "title": chunk.get("title") or None,
+            "url": safe_uri,
+            "snippet": None,
+            "confidence": "low",
+            "evidence_category": "third_party_reference",
+            "note": "Source returned by Google Search grounding; third-party reference only, unverified and not verified company identity or address.",
+            "source_metadata": {"origin": "google_search_grounding_chunk"},
+        })
+
+    # Include the model's text as an unverified AI summary only when we have grounded sources.
+    # This preserves useful context but never acts as proof.
+    if text:
+        matches.append({
+            "title": f"Gemini grounded summary ({company_name})",
+            "url": None,
+            "snippet": text[:1000],
+            "confidence": "low",
+            "evidence_category": "ai_grounded_summary",
+            "note": "AI-generated summary based on grounded search results; unverified and not proof of company identity or address.",
+            "source_metadata": {"origin": "gemini_model_summary", "model": model_name},
+        })
+
+    status = "found" if (grounding_metadata.get("grounding_chunks") or text) else "unavailable"
+    note = (
+        "Google Search grounding returned public references. These are third-party/AI-assisted references only and were not treated as verified company identity or address."
+        if status == "found"
+        else "Gemini grounding returned no usable public references."
+    )
+    return {
+        "provider": "gemini_grounding",
+        "configured": True,
+        "status": status,
+        "matches": matches,
+        "note": note,
+        "grounding_metadata": grounding_metadata,
+        "model": model_name,
+    }
+
+
+def _lookup_generic_json_evidence(company_name, website_url=None, cfg=None):
+    cfg = cfg or _independent_search_config()
+    provider = (cfg.get("provider") or "generic_json").strip().lower() or "generic_json"
+    endpoint = cfg.get("endpoint")
+    api_key = cfg.get("api_key")
+    if not endpoint:
+        return {
+            "provider": provider,
+            "configured": False,
+            "status": "not_configured",
+            "matches": [],
+            "note": "Independent search provider not configured; no independent results were fabricated.",
+            "grounding_metadata": {},
+        }
+    try:
+        # endpoint safety: allow only public http(s) endpoints
+        safe_endpoint = validate_public_url(normalize_url(endpoint))
+    except Exception:
+        return {
+            "provider": provider,
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "Independent search endpoint was invalid or unsafe.",
+            "grounding_metadata": {},
+        }
+    headers = {"User-Agent": "JobShieldAI/1.0"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    params = {"q": company_name, "company": company_name}
+    # SearXNG JSON API requires format=json (public instances may return 403 otherwise).
+    if provider in ("searxng", "searxng_json"):
+        params["format"] = "json"
+    if website_url:
+        params["url"] = website_url
+    try:
+        resp = requests.get(safe_endpoint, params=params, headers=headers, timeout=REQUEST_TIMEOUT)
+    except requests.RequestException:
+        return {
+            "provider": provider,
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "Independent search request failed; no independent evidence was used.",
+            "grounding_metadata": {},
+        }
+    status = getattr(resp, "status_code", 0)
+    if status != 200:
+        return {
+            "provider": provider,
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": f"Independent search provider returned HTTP {status}.",
+            "grounding_metadata": {},
+        }
+    try:
+        payload = resp.json()
+    except Exception:
+        return {
+            "provider": provider,
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "Independent search response was invalid JSON.",
+            "grounding_metadata": {},
+        }
+    matches = _normalize_independent_matches(payload)
+    return {
+        "provider": provider,
+        "configured": True,
+        "status": "found",
+        "matches": matches,
+        "note": "Independent search results are third-party references only and were not treated as verified company identity or address.",
+        "grounding_metadata": {},
+    }
 
 
 def _lookup_independent_evidence(company_name, website_url=None):
     cfg = _independent_search_config()
     provider = cfg["provider"]
-    if not provider or provider == "none":
-        return {"provider": provider or "none", "configured": False, "status": "not_configured", "matches": [], "note": "Independent search provider not configured; no independent results were fabricated."}
-    if provider != "generic_json":
-        return {"provider": provider, "configured": True, "status": "unavailable", "matches": [], "note": "Unsupported independent search provider configuration."}
+
+    # Explicit disable.
+    if provider == "none":
+        return {
+            "provider": "none",
+            "configured": False,
+            "status": "not_configured",
+            "matches": [],
+            "note": "Independent search provider not configured; no independent results were fabricated.",
+            "grounding_metadata": {},
+        }
+
+    gemini_providers = {"gemini", "gemini_grounding", "google_search_grounding", "google"}
+    generic_providers = {"generic_json", "searxng", "searxng_json", "custom_json"}
+    tavily_providers = {"tavily"}
+
+    def _finalize_gemini(result):
+        result.setdefault("grounding_metadata", {})
+        result["matches"] = _normalize_independent_matches(result.get("matches") or [])
+        has_grounded_source = any(
+            isinstance(m, dict) and m.get("source_metadata", {}).get("origin") == "google_search_grounding_chunk"
+            for m in result.get("matches", [])
+        )
+        if result.get("status") == "found" and not has_grounded_source and not any(m.get("evidence_category") == "ai_grounded_summary" for m in result.get("matches", [])):
+            result["status"] = "unavailable"
+        return result
+
+    def _fallback_after_gemini_unavailable(gemini_result):
+        # When Gemini is unavailable/quota-exhausted/failed, fall back deterministically.
+        # Preserve existing behavior: configured generic JSON endpoint takes priority when present.
+        if cfg.get("endpoint"):
+            fallback = _lookup_generic_json_evidence(company_name, website_url=website_url, cfg={**cfg, "provider": "generic_json"})
+            if fallback.get("status") == "found":
+                fallback["note"] = (fallback.get("note") or "") + " (Used configurable fallback search provider because Gemini grounding was unavailable.)"
+                fallback["fallback_from"] = "gemini_grounding"
+                fallback["gemini_status"] = gemini_result.get("status")
+                fallback["gemini_note"] = gemini_result.get("note")
+                return fallback
+            gemini_result["generic_fallback_status"] = fallback.get("status")
+            gemini_result["generic_fallback_note"] = fallback.get("note")
+            # If endpoint fallback failed but Tavily is configured, try Tavily as secondary fallback.
+            if cfg.get("tavily_api_key"):
+                tavily = _lookup_tavily_evidence(company_name, website_url=website_url, cfg=cfg)
+                if tavily.get("status") == "found":
+                    tavily["fallback_from"] = "gemini_grounding"
+                    tavily["gemini_status"] = gemini_result.get("status")
+                    tavily["gemini_note"] = gemini_result.get("note")
+                    return tavily
+                gemini_result["tavily_status"] = tavily.get("status")
+                gemini_result["tavily_note"] = tavily.get("note")
+            notes = [gemini_result.get("note") or "", "No configurable fallback search provider returned usable results."]
+            if cfg.get("tavily_api_key"):
+                notes.append("Tavily fallback was unavailable.")
+            gemini_result["note"] = " ".join([n for n in notes if n]).strip()
+            return gemini_result
+
+        # No generic endpoint configured: use Tavily if configured.
+        if cfg.get("tavily_api_key"):
+            tavily = _lookup_tavily_evidence(company_name, website_url=website_url, cfg=cfg)
+            if tavily.get("status") == "found":
+                tavily["fallback_from"] = "gemini_grounding"
+                tavily["gemini_status"] = gemini_result.get("status")
+                tavily["gemini_note"] = gemini_result.get("note")
+                return tavily
+            gemini_result["tavily_status"] = tavily.get("status")
+            gemini_result["tavily_note"] = tavily.get("note")
+            gemini_result["note"] = " ".join([n for n in [gemini_result.get("note") or "", "Tavily fallback was unavailable."] if n]).strip()
+            return gemini_result
+
+        gemini_result["note"] = " ".join([n for n in [gemini_result.get("note") or "", "No fallback search provider was configured."] if n]).strip()
+        return gemini_result
+
+    # Auto mode: prefer Gemini when key is configured; fall back when Gemini unavailable.
+    if provider in ("", "auto"):
+        if cfg.get("gemini_api_key"):
+            result = _finalize_gemini(_gemini_grounding_lookup(company_name, website_url=website_url, cfg=cfg))
+            if result.get("status") == "unavailable":
+                return _fallback_after_gemini_unavailable(result)
+            return result
+        # No Gemini key: use explicitly configured fallbacks.
+        if cfg.get("tavily_api_key"):
+            return _lookup_tavily_evidence(company_name, website_url=website_url, cfg=cfg)
+        if cfg.get("endpoint"):
+            return _lookup_generic_json_evidence(company_name, website_url=website_url, cfg={**cfg, "provider": "generic_json"})
+        return {
+            "provider": "none",
+            "configured": False,
+            "status": "not_configured",
+            "matches": [],
+            "note": "Independent search provider not configured; no independent results were fabricated.",
+            "grounding_metadata": {},
+        }
+
+    # Gemini Google Search grounding (preferred integrated provider).
+    if provider in gemini_providers:
+        result = _finalize_gemini(_gemini_grounding_lookup(company_name, website_url=website_url, cfg=cfg))
+        if result.get("status") == "unavailable":
+            return _fallback_after_gemini_unavailable(result)
+        return result
+
+    if provider in tavily_providers:
+        return _lookup_tavily_evidence(company_name, website_url=website_url, cfg=cfg)
+
+    if provider in generic_providers:
+        return _lookup_generic_json_evidence(company_name, website_url=website_url, cfg=cfg)
+
+    return {
+        "provider": provider,
+        "configured": True,
+        "status": "unavailable",
+        "matches": [],
+        "note": "Unsupported independent search provider configuration.",
+        "grounding_metadata": {},
+    }
+
     endpoint = cfg["endpoint"]
     api_key = cfg["api_key"]
     if not endpoint:
-        return {"provider": provider, "configured": False, "status": "not_configured", "matches": [], "note": "Independent search provider not configured; no independent results were fabricated."}
+        return {
+            "provider": provider,
+            "configured": False,
+            "status": "not_configured",
+            "matches": [],
+            "note": "Independent search provider not configured; no independent results were fabricated.",
+            "grounding_metadata": {},
+        }
     try:
         # endpoint safety: allow only public http(s) endpoints
         safe_endpoint = validate_public_url(normalize_url(endpoint))
     except Exception:
-        return {"provider": provider, "configured": True, "status": "unavailable", "matches": [], "note": "Independent search endpoint was invalid or unsafe."}
+        return {
+            "provider": provider,
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "Independent search endpoint was invalid or unsafe.",
+            "grounding_metadata": {},
+        }
     headers = {"User-Agent": "JobShieldAI/1.0"}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -1304,16 +2443,44 @@ def _lookup_independent_evidence(company_name, website_url=None):
     try:
         resp = requests.get(safe_endpoint, params=params, headers=headers, timeout=REQUEST_TIMEOUT)
     except requests.RequestException:
-        return {"provider": provider, "configured": True, "status": "unavailable", "matches": [], "note": "Independent search request failed; no independent evidence was used."}
+        return {
+            "provider": provider,
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "Independent search request failed; no independent evidence was used.",
+            "grounding_metadata": {},
+        }
     status = getattr(resp, "status_code", 0)
     if status != 200:
-        return {"provider": provider, "configured": True, "status": "unavailable", "matches": [], "note": f"Independent search provider returned HTTP {status}."}
+        return {
+            "provider": provider,
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": f"Independent search provider returned HTTP {status}.",
+            "grounding_metadata": {},
+        }
     try:
         payload = resp.json()
     except Exception:
-        return {"provider": provider, "configured": True, "status": "unavailable", "matches": [], "note": "Independent search response was invalid JSON."}
+        return {
+            "provider": provider,
+            "configured": True,
+            "status": "unavailable",
+            "matches": [],
+            "note": "Independent search response was invalid JSON.",
+            "grounding_metadata": {},
+        }
     matches = _normalize_independent_matches(payload)
-    return {"provider": provider, "configured": True, "status": "found", "matches": matches, "note": "Independent search results are third-party references only and were not treated as verified company identity or address."}
+    return {
+        "provider": provider,
+        "configured": True,
+        "status": "found",
+        "matches": matches,
+        "note": "Independent search results are third-party references only and were not treated as verified company identity or address.",
+        "grounding_metadata": {},
+    }
 
 
 
@@ -1463,7 +2630,7 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
                 selected_page = fpage
                 selected_info = finfo
                 selected_url = fpage.get("url") or furl
-                selected_candidate = {"label": "Careers-domain fallback", "url": furl}
+                selected_candidate = {"label": _classify_source_url(furl, fallback=True), "url": furl}
                 fallback_used = True
                 break
             else:
@@ -1504,7 +2671,7 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
                     selected_page = fpage
                     selected_info = finfo
                     selected_url = fpage.get("url") or safe_furl
-                    selected_candidate = {"label": "Official same-domain FAQ/investor page", "url": safe_furl}
+                    selected_candidate = {"label": _classify_source_url(safe_furl, fallback=True), "url": safe_furl}
                     fallback_used = True
                     break
                 else:
@@ -1564,22 +2731,72 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
             )
             technical_checks.append({"label": "Submitted website access", "result": "access_denied" if access_denied_primary else "blocked_page", "detail": technical_detail, "source": submitted_normalized, "status_code": primary_access_status})
             for furl, ferr in fallback_errors:
-                label = "Careers-domain fallback"
+                label = _classify_source_url(furl, fallback=True)
                 detail = str(ferr)
                 detail_lower = detail.lower()
                 if isinstance(ferr, FetchError) and ("dns" in detail_lower or "resolve" in detail_lower):
-                    label = "Careers-domain fallback (DNS)"
+                    label = f"{label} (DNS)"
                 _add_source(sources, source_urls, label, furl, accessible=False, note=detail)
                 ferr_issue = _technical_issue_from_error(ferr)
                 technical_checks.append({"label": label, "result": ferr_issue.get("kind", "error"), "detail": detail, "source": furl, "status_code": ferr_issue.get("status_code")})
             if fallback_attempted and not fallback_used:
-                _add_check(checks, "Careers-domain fallback", "not_found", "Fallback same-domain pages were checked but did not provide sufficient accessible evidence.", source=submitted_normalized)
+                _add_check(checks, "Same-domain fallback", "not_found", "Fallback same-domain pages were checked but did not provide sufficient accessible evidence.", source=submitted_normalized)
+
+            # For HTTP 403 / blocked primary, try trusted public sources for address evidence only.
+            # 1) Same-domain trusted pages (existing behavior). 2) Trusted external sources from grounding metadata.
+            # Never guesses, never uses AI text as address evidence, never upgrades status to Verified.
+            discovered_addresses = []
+            discovered_address_source = None
+            contact_info = _contact_info_from_details(contact_details)
+            if submitted_normalized:
+                addr_details, addr_sources = _discover_address_evidence(
+                    company_name,
+                    submitted_normalized,
+                    fetch_func,
+                    timeout=timeout,
+                    existing_page_data=None,
+                    independent_evidence=independent_evidence,
+                    max_pages=4,
+                )
+                discovered_addresses = [a for a in (addr_details.get("addresses") or []) if isinstance(a, dict) and not _is_placeholder_address(a.get("value"))]
+                if discovered_addresses:
+                    _merge_contact_details(contact_details, addr_details)
+                    contact_info = _contact_info_from_details(contact_details)
+                    for src in addr_sources:
+                        _add_source(sources, source_urls, src.get("label", "Trusted public page"), src.get("url"), accessible=src.get("accessible"), note=src.get("note"), origin=src.get("origin", "website"))
+                    discovered_address_source = (discovered_addresses[0].get("sources") or [None])[0]
+                # If same-domain pages were inaccessible, try trusted external grounded sources.
+                if not discovered_addresses:
+                    ext_details, ext_sources = _discover_external_address_evidence(
+                        company_name,
+                        submitted_normalized,
+                        fetch_func,
+                        timeout=timeout,
+                        independent_evidence=independent_evidence,
+                        max_pages=3,
+                    )
+                    ext_addresses = [a for a in (ext_details.get("addresses") or []) if isinstance(a, dict) and not _is_placeholder_address(a.get("value"))]
+                    if ext_addresses:
+                        _merge_contact_details(contact_details, ext_details)
+                        contact_info = _contact_info_from_details(contact_details)
+                        discovered_addresses = ext_addresses
+                        for src in ext_sources:
+                            _add_source(sources, source_urls, src.get("label", "Trusted external source"), src.get("url"), accessible=src.get("accessible"), note=src.get("note"), origin=src.get("origin", "external_evidence"))
+                        discovered_address_source = (ext_addresses[0].get("sources") or [None])[0]
+
             # unavailable (not negative) content checks
             _add_check(checks, "Domain recognition", "recognized", f"Submitted domain identified ({recognized_domain}); domain recognition does not independently confirm company ownership.", source=submitted_normalized)
             _add_check(checks, "Company identity evidence", "unavailable", f"Company identity evidence could not be checked because the website returned {primary_access_description}.", source=submitted_normalized)
             _add_check(checks, "Careers page", "unavailable", f"Could not check whether an official careers page exists because the website returned {primary_access_description}.", source=submitted_normalized)
             _add_check(checks, "Public contact information", "unavailable", f"Public contact information could not be checked because the website returned {primary_access_description}.", source=submitted_normalized)
-            _add_check(checks, "Company address", "unavailable", f"Company address could not be checked because the website returned {primary_access_description}.", source=submitted_normalized)
+            if discovered_addresses:
+                _add_check(checks, "Company address", "found", "A company address was found on an accessible trusted public page, but the main website could not be fully verified.", source=discovered_address_source)
+            else:
+                providers_unavailable = independent_evidence.get("status") == "unavailable"
+                if providers_unavailable:
+                    _add_check(checks, "Company address", "unavailable", f"Company address could not be independently confirmed because the website returned {primary_access_description} and independent public-search providers were unavailable. No address was fabricated.", source=submitted_normalized)
+                else:
+                    _add_check(checks, "Company address", "unavailable", f"Company address could not be checked because the website returned {primary_access_description}.", source=submitted_normalized)
             result["status"] = STATUS_UNABLE
             result["official_website"] = None
             result["official_website_confirmed"] = False
@@ -1587,14 +2804,24 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
                 f"The submitted website returned {primary_access_description}. Fallback same-domain checks did not provide enough accessible evidence to verify the company. "
                 "This access restriction reflects a technical limitation, not that the company is fake; it is not proof of fraud."
             )
+            if discovered_addresses:
+                result["status_reason"] = result["status_reason"] + " A public address reference was found on a trusted public source, but it does not verify the company."
+            elif independent_evidence.get("status") == "unavailable":
+                result["status_reason"] = result["status_reason"] + " Independent public-search providers were unavailable, so no independent address could be confirmed."
             result["job_check"] = _make_job_check("cannot_confirm", "The submitted website could not be accessed, so the job title could not be independently confirmed.")
             add_limitation(f"Submitted website returned {primary_access_description}; website content could not be fully checked.")
             add_limitation("This technical access issue is not proof the company is fake or illegitimate.")
+            if discovered_addresses:
+                add_limitation("Address was sourced from an accessible trusted public source; address evidence is unverified and does not confirm company legitimacy.")
+            elif independent_evidence.get("status") == "unavailable":
+                add_limitation("Independent public-search/address providers were unavailable; absence of an address is not proof it does not exist.")
             result["technical_checks"] = technical_checks
             result["limitations"] = limitations
             result["checks"] = checks
             result["sources"] = sources
             result["source_urls"] = source_urls
+            result["contact_info"] = contact_info
+            result["contact_details"] = contact_details
             result["evidence_summary"] = [result["status_reason"]]
             result["independent_evidence"] = independent_evidence
             result["unavailable_checks"] = [c for c in checks if c.get("result") == "unavailable"]
@@ -1701,6 +2928,7 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
         careers_page_data = page
         careers_info = info
         careers_link = page_url
+        _add_source(sources, source_urls, "Careers page", page_url, accessible=True, note="Submitted/selected page is a careers/jobs page.")
 
     has_contact = bool(contact_info["emails"] or contact_info["phones"] or contact_info["addresses"])
     has_careers = bool(careers_link)
@@ -1766,7 +2994,8 @@ def verify_company(company_name, website_url=None, job_title=None, fetch_func=No
             if blocked_primary else primary_access_note
         )
         technical_checks.append({"label": "Submitted website access", "result": "access_denied" if access_denied_primary else "blocked_page", "detail": technical_detail, "source": submitted_normalized, "status_code": primary_access_status})
-        _add_source(sources, source_urls, "Careers-domain fallback", page_url, accessible=True, note="Fallback same-domain page provided accessible evidence.")
+        fallback_label = (selected_candidate or {}).get("label") or _classify_source_url(page_url, fallback=True)
+        _add_source(sources, source_urls, fallback_label, page_url, accessible=True, note="Fallback same-domain page provided accessible evidence.")
         result["status_reason"] = (
             f"The submitted website returned {primary_access_description}, but an accessible same-domain fallback page provided limited public evidence. "
             "The company identity is not confirmed, and this is not independent confirmation of the official company website. This access restriction reflects a technical limitation, not that the company is fake."

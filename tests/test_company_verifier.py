@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch
 
@@ -223,6 +224,26 @@ class VerificationStatusTests(unittest.TestCase):
         self.validate_patch = patch.object(cv, "validate_public_url", side_effect=lambda url: url)
         self.validate_patch.start()
         self.addCleanup(self.validate_patch.stop)
+        # Isolate from real .env provider keys/network; these tests cover website verification behavior.
+        self._old_env = {k: os.environ.get(k) for k in ("GEMINI_API_KEY","TAVILY_API_KEY","COMPANY_VERIFY_SEARCH_PROVIDER","COMPANY_VERIFY_SEARCH_ENDPOINT","COMPANY_VERIFY_SEARCH_API_KEY")}
+        for k in self._old_env:
+            os.environ.pop(k, None)
+        os.environ["COMPANY_VERIFY_SEARCH_PROVIDER"] = "none"
+        self.addCleanup(self._restore_env)
+        self.ie_patch = patch.object(cv, "_lookup_independent_evidence", return_value={
+            "provider": "none", "configured": False, "status": "not_configured",
+            "matches": [], "note": "Independent search provider not configured; no independent results were fabricated.",
+            "grounding_metadata": {},
+        })
+        self.ie_patch.start()
+        self.addCleanup(self.ie_patch.stop)
+
+    def _restore_env(self):
+        for k, v in self._old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
     def test_valid_company_website_is_verified(self):
         home = page(
@@ -424,6 +445,130 @@ class VerificationStatusTests(unittest.TestCase):
         labels = " ".join(s.get("label", "") for s in result.get("sources", []))
         self.assertIn("HTTP 403", labels)
         self.assertIn("DNS", labels)
+
+    def test_http_403_investor_faq_fallback_not_labeled_as_careers(self):
+        investor_faq = page(
+            "https://www.tcs.com/investors/faqs",
+            """
+            <html><head><title>Investor FAQs - Tata Consultancy Services</title>
+            <meta property="og:site_name" content="Tata Consultancy Services"></head>
+            <body><h1>Tata Consultancy Services Investor FAQs</h1>
+            <p>Registered Office: TCS House, Raveline Street, Fort, Mumbai 400001, India.</p>
+            <p>Contact: investor.relations@tcs.com</p></body></html>
+            """,
+        )
+        failures = {
+            "https://www.tcs.com/": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://careers.tcs.com/": cv.FetchError("Could not resolve the website host."),
+            "https://jobs.tcs.com/": cv.FetchError("Could not resolve the website host."),
+            "https://tcs.com/careers": cv.FetchError("The website returned HTTP 403.", status_code=403),
+        }
+        fetch = make_fetch({"https://www.tcs.com/investors/faqs": investor_faq}, failures=failures)
+        result = cv.verify_company(
+            "Tata Consultancy Services",
+            "https://www.tcs.com/",
+            job_title="Software Engineer",
+            fetch_func=fetch,
+        )
+
+        self.assertNotEqual(result["status"], cv.STATUS_VERIFIED)
+        self.assertTrue(result["primary_access_denied"])
+        self.assertTrue(result["fallback_used"])
+        self.assertFalse(result.get("official_website_confirmed"))
+        self.assertIsNone(result.get("official_website"))
+        # Investor FAQ URL must never be labeled as careers
+        for source in result.get("sources", []):
+            label = (source.get("label") or "").lower()
+            url = (source.get("url") or "").lower()
+            if "/investor" in url:
+                self.assertNotIn("career", label, source)
+                self.assertIn("investor", label, source)
+        investor_sources = [s for s in result.get("sources", []) if "/investor" in (s.get("url") or "").lower()]
+        self.assertTrue(investor_sources)
+        self.assertTrue(any("investor" in (s.get("label") or "").lower() for s in investor_sources))
+        # careers page should not be set to the investor URL
+        self.assertNotEqual((result.get("careers_page") or "").lower(), "https://www.tcs.com/investors/faqs")
+        # No careers label on the investor source
+        self.assertFalse(any("career" in (s.get("label") or "").lower() and "/investor" in (s.get("url") or "").lower() for s in result.get("sources", [])))
+
+    def test_http_403_careers_fallback_still_labeled_as_careers(self):
+        careers = page(
+            "https://careers.acme.com/",
+            """
+            <html><head><title>Careers at Acme Corp</title>
+            <meta property="og:site_name" content="Acme Corp"></head>
+            <body><h1>Acme Corp Careers</h1><p>Open roles</p></body></html>
+            """,
+        )
+        failures = {"https://www.acme.com/": cv.FetchError("The website returned HTTP 403.", status_code=403)}
+        fetch = make_fetch({"https://careers.acme.com/": careers}, failures=failures)
+        result = cv.verify_company("Acme Corp", "https://www.acme.com/", fetch_func=fetch)
+
+        self.assertTrue(result["fallback_used"])
+        careers_sources = [s for s in result.get("sources", []) if "careers.acme.com" in (s.get("url") or "")]
+        self.assertTrue(careers_sources)
+        self.assertTrue(any("careers" in (s.get("label") or "").lower() for s in careers_sources))
+        self.assertFalse(any("investor" in (s.get("label") or "").lower() for s in careers_sources))
+
+    def test_http_403_independent_address_discovery_uses_trusted_pages_only(self):
+        # Main site blocked; only trusted same-domain contact/investor pages are accessible.
+        contact = page(
+            "https://www.tcs.com/contact",
+            """
+            <html><head><title>Contact - Tata Consultancy Services</title>
+            <meta property="og:site_name" content="Tata Consultancy Services"></head>
+            <body><h1>Contact Tata Consultancy Services</h1>
+            <p>Registered Office: TCS House, Raveline Street, Fort, Mumbai 400001, India.</p>
+            <p>Corporate Office: TCS Banyan Park, Mumbai 400093, India.</p></body></html>
+            """,
+        )
+        failures = {
+            "https://www.tcs.com/": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://careers.tcs.com/": cv.FetchError("Could not resolve the website host."),
+            "https://jobs.tcs.com/": cv.FetchError("Could not resolve the website host."),
+            "https://tcs.com/careers": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://www.tcs.com/investors": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://www.tcs.com/investor-relations": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://www.tcs.com/investors/faqs": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://www.tcs.com/investors/faq": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://www.tcs.com/contact-us": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://www.tcs.com/about": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://www.tcs.com/about-us": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://tcs.com/investors": cv.FetchError("The website returned HTTP 403.", status_code=403),
+            "https://tcs.com/contact": cv.FetchError("The website returned HTTP 403.", status_code=403),
+        }
+        fetch = make_fetch({"https://www.tcs.com/contact": contact}, failures=failures)
+        result = cv.verify_company("Tata Consultancy Services", "https://www.tcs.com/", fetch_func=fetch)
+
+        # Must not be upgraded to Verified by address discovery.
+        self.assertEqual(result["status"], cv.STATUS_UNABLE)
+        self.assertTrue(result["primary_access_denied"])
+        self.assertIsNone(result.get("official_website"))
+        self.assertFalse(result.get("official_website_confirmed"))
+
+        # Address evidence is captured with exact source URL and office type.
+        addresses = (result.get("contact_details") or {}).get("addresses") or []
+        self.assertTrue(addresses)
+        office_types = {(a.get("office_type") or "") for a in addresses}
+        self.assertIn("Registered Office", office_types)
+        self.assertIn("Corporate Office", office_types)
+        for a in addresses:
+            self.assertIn("https://www.tcs.com/contact", a.get("sources") or [])
+            self.assertIn("tcs", (a.get("value") or "").lower())
+
+        # Location reference is evidence-backed only and uses safe Google Maps URL.
+        loc = cv.build_location_reference(result)
+        self.assertTrue(loc.get("available"))
+        self.assertIn("https://www.tcs.com/contact", (loc.get("source") or ""))
+        self.assertTrue((loc.get("maps_url") or "").startswith("https://www.google.com/maps/search/?api=1&query="))
+        self.assertEqual(len(loc.get("locations") or []), 2)
+        self.assertTrue(all(l.get("source") == "https://www.tcs.com/contact" for l in (loc.get("locations") or [])))
+        self.assertTrue(all(l.get("maps_url") for l in (loc.get("locations") or [])))
+        self.assertTrue(all(l.get("evidence_backed") is True for l in (loc.get("locations") or [])))
+
+        # No invented/unsafe source and no status upgrade.
+        self.assertFalse(any((s.get("url") or "").startswith("javascript:") for s in (result.get("sources") or [])))
+        self.assertNotEqual(result.get("status"), cv.STATUS_VERIFIED)
 
     def test_careers_fallback_urls_and_host_detection(self):
         urls = cv._careers_fallback_urls("https://www.caterpillar.com/")

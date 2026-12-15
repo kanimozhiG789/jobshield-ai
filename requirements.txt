@@ -13,3 +13,5 @@ requests
 beautifulsoup4
 python-docx
 python-dotenv
+
+google-genai

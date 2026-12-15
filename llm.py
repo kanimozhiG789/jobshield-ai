@@ -44,7 +44,7 @@ def _is_memory_error(detail):
     return any(marker in text for marker in markers)
 
 
-def chat(messages, temperature=0.3):
+def _ollama_chat(messages, temperature=0.3):
 
     def _payload(num_ctx, num_predict):
         return {
@@ -144,6 +144,58 @@ def chat(messages, temperature=0.3):
         f"Memory detail: {last_memory_detail[:300]}"
     )
 
+
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
+def _gemini_chat(messages, temperature=0.3):
+    if not GEMINI_API_KEY:
+        raise OllamaError("Gemini API key is not configured.")
+    try:
+        from google import genai
+        from google.genai import types
+        system_parts = []
+        conversation = []
+        for item in messages:
+            role = item.get("role", "")
+            content = item.get("content", "")
+            if not isinstance(content, str):
+                continue
+            if role == "system":
+                system_parts.append(content)
+            elif role in ("user", "assistant"):
+                label = "User" if role == "user" else "Assistant"
+                conversation.append(f"{label}: {content}")
+        client = genai.Client(api_key=GEMINI_API_KEY)
+        response = client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents="\\n".join(conversation),
+            config=types.GenerateContentConfig(
+                system_instruction="\\n".join(system_parts),
+                temperature=temperature,
+            ),
+        )
+        reply = (response.text or "").strip()
+        if not reply:
+            raise ValueError("Gemini returned an empty response.")
+        return reply
+    except Exception as exc:
+        raise OllamaError(
+            "Gemini fallback could not generate a response. "
+            "Please check the Gemini API configuration."
+        ) from exc
+def chat(messages, temperature=0.3):
+    try:
+        return _ollama_chat(messages, temperature)
+    except OllamaError as ollama_exc:
+        if not GEMINI_API_KEY:
+            raise
+        try:
+            return _gemini_chat(messages, temperature)
+        except OllamaError as gemini_exc:
+            raise OllamaError(
+                f"Ollama unavailable; Gemini fallback failed. "
+                f"Details: {gemini_exc}"
+            ) from ollama_exc
 
 def explain_analysis(job_text, result, score, warnings):
 

@@ -229,8 +229,15 @@
                                 {% endfor %}
                             </ul>
                         {% elif contact.get('addresses') %}
-                            <ul>{% for address in contact.get('addresses', []) %}<li>{{ address }} <span style="color:var(--muted);font-weight:600;font-size:12px;">— Unverified; source not recorded</span></li>{% endfor %}</ul>
-                        {% else %}<span class="cv-empty">No reliable address found.</span>{% endif %}
+                            <ul>{% for address in contact.get('addresses', []) %}<li>{{ address }} <span style="color:var(--muted);font-weight:600;font-size:12px;">&#8212; Unverified; source not recorded</span></li>{% endfor %}</ul>
+                        {% else %}
+                            {% set ie = result.get('independent_evidence') or {} %}
+                            {% if ie.get('status') == 'unavailable' %}
+                                <span class="cv-empty">No evidence-backed address could be confirmed. Independent public-search providers were unavailable.</span>
+                            {% else %}
+                                <span class="cv-empty">No evidence-backed address could be confirmed from accessible sources.</span>
+                            {% endif %}
+                        {% endif %}
                     </div>
                 </div>
                 <div class="info-item" style="grid-column:1/-1;"><h4>Information sources</h4>
